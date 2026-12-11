@@ -1,0 +1,21 @@
+labops.local {
+    tls internal
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    request_body {
+        max_size 16MB
+    }
+
+    # Local Caddy (running on the same host as LabOps with default LABOPS_BIND_IP=127.0.0.1):
+    reverse_proxy 127.0.0.1:8000
+
+    # Remote Caddy (e.g. Caddy on 10.0.0.10 -> LabOps host 10.0.0.20):
+    # Set LABOPS_BIND_IP=10.0.0.20 in deploy/.env and run docker compose from deploy/
+    # (or pass --env-file deploy/.env).
+    # reverse_proxy 10.0.0.20:8000
+}

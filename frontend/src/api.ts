@@ -1,0 +1,333 @@
+import type {
+  AuditEntry,
+  AuthUser,
+  DiffResponse,
+  DockerContainer,
+  FileBackup,
+  FileEntry,
+  FileReadResponse,
+  GpioLiveResponse,
+  GpioPin,
+  Host,
+  HostHealth,
+  HostInput,
+  ProtectedPath,
+  QuickCommand,
+  QuickCommandInput,
+  SystemdService,
+  TwoFactorSetup,
+  ValidateResponse,
+} from "./types";
+
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+export function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
+}
+
+export class ApiError extends Error {
+  status: number;
+  totpRequired: boolean;
+
+  constructor(message: string, status: number, totpRequired = false) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.totpRequired = totpRequired;
+  }
+}
+
+function handleUnauthorizedIfNeeded(url: string, status: number): void {
+  const path = url.split("?")[0];
+  if (status === 401 && path !== "/api/auth/login" && path !== "/api/auth/me") {
+    unauthorizedHandler?.();
+  }
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const { headers: initHeaders, method, ...restInit } = init ?? {};
+  const upperMethod = (method ?? "GET").toUpperCase();
+  const headers = new Headers(initHeaders);
+
+  if (!(restInit.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (MUTATING_METHODS.has(upperMethod)) {
+    headers.set("X-LabOps-CSRF", "1");
+  }
+
+  const res = await fetch(url, {
+    credentials: "include",
+    ...restInit,
+    ...(method !== undefined ? { method: upperMethod } : {}),
+    headers,
+  });
+  if (!res.ok) {
+    handleUnauthorizedIfNeeded(url, res.status);
+    let detail = `HTTP ${res.status}`;
+    let totpRequired = false;
+    try {
+      const data = (await res.json()) as { detail?: string; totp_required?: boolean };
+      if (data.detail) detail = data.detail;
+      if (data.totp_required === true) totpRequired = true;
+    } catch {
+      // ignore non-JSON error bodies
+    }
+    throw new ApiError(detail, res.status, totpRequired);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const apiMe = () => request<AuthUser>("/api/auth/me");
+
+export const apiLogin = (username: string, password: string, totp_code = "") =>
+  request<AuthUser>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password, totp_code }),
+  });
+
+export const api2FAStatus = (signal?: AbortSignal) =>
+  request<{ enabled: boolean }>("/api/auth/2fa/status", { signal });
+
+export const api2FASetup = () =>
+  request<TwoFactorSetup>("/api/auth/2fa/setup", { method: "POST" });
+
+export const api2FAEnable = (code: string) =>
+  request<{ enabled: boolean }>("/api/auth/2fa/enable", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+
+export const api2FADisable = (code: string) =>
+  request<{ enabled: boolean }>("/api/auth/2fa/disable", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+
+export const apiLogout = () =>
+  request<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+
+export const apiListHosts = () => request<Host[]>("/api/hosts");
+
+export const apiCreateHost = (host: HostInput) =>
+  request<Host>("/api/hosts", {
+    method: "POST",
+    body: JSON.stringify(host),
+  });
+
+export const apiUpdateHost = (id: number, host: HostInput) =>
+  request<Host>(`/api/hosts/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(host),
+  });
+
+export const apiProbeHost = (id: number) =>
+  request<Host>(`/api/hosts/${id}/probe`, { method: "POST" });
+
+export const apiTrustHostKey = (id: number) =>
+  request<{ ok: boolean; host_id: number; fingerprint: string; algorithm: string }>(
+    `/api/hosts/${id}/trust-key`,
+    { method: "POST" }
+  );
+
+export const apiRemoveKnownHost = (id: number) =>
+  request<{ ok: boolean; host_id: number; removed: boolean }>(
+    `/api/hosts/${id}/known-host`,
+    { method: "DELETE" }
+  );
+
+export const apiDeleteHost = (id: number) =>
+  request<{ ok: boolean }>(`/api/hosts/${id}`, { method: "DELETE" });
+
+export const apiGetHostHealth = (id: number, signal?: AbortSignal) =>
+  request<HostHealth>(`/api/hosts/${id}/health`, { signal });
+
+export const apiListCommands = () => request<QuickCommand[]>("/api/commands");
+
+export const apiCreateCommand = (cmd: QuickCommandInput) =>
+  request<QuickCommand>("/api/commands", {
+    method: "POST",
+    body: JSON.stringify(cmd),
+  });
+
+export const apiUpdateCommand = (id: number, cmd: QuickCommandInput) =>
+  request<QuickCommand>(`/api/commands/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(cmd),
+  });
+
+export const apiDeleteCommand = (id: number) =>
+  request<{ ok: boolean }>(`/api/commands/${id}`, { method: "DELETE" });
+
+export const apiGetHomeDir = (hostId: number, signal?: AbortSignal) =>
+  request<{ path: string }>(`/api/files/${hostId}/home`, { signal });
+
+export const apiListFiles = (hostId: number, path: string, signal?: AbortSignal) =>
+  request<FileEntry[]>(`/api/files/${hostId}/list?path=${encodeURIComponent(path)}`, { signal });
+
+export const apiReadFile = (hostId: number, path: string, signal?: AbortSignal) =>
+  request<FileReadResponse>(`/api/files/${hostId}/read?path=${encodeURIComponent(path)}`, {
+    signal,
+  });
+
+export const apiPreviewDiff = (hostId: number, path: string, content: string) =>
+  request<DiffResponse>(`/api/files/${hostId}/diff`, {
+    method: "POST",
+    body: JSON.stringify({ path, content }),
+  });
+
+export const apiWriteFile = (
+  hostId: number,
+  path: string,
+  content: string,
+  confirmProtected: boolean
+) =>
+  request<{ ok: boolean; path: string }>(`/api/files/${hostId}/write`, {
+    method: "PUT",
+    body: JSON.stringify({ path, content, confirm_protected: confirmProtected }),
+  });
+
+export const apiListBackups = (hostId: number, path: string, signal?: AbortSignal) =>
+  request<FileBackup[]>(`/api/files/${hostId}/backups?path=${encodeURIComponent(path)}`, {
+    signal,
+  });
+
+export const apiRollbackBackup = (hostId: number, backupId: number) =>
+  request<{ ok: boolean; path: string; content: string }>(
+    `/api/files/${hostId}/rollback/${backupId}`,
+    { method: "POST" }
+  );
+
+export const apiCreateDir = (hostId: number, path: string) =>
+  request<{ ok: boolean; path: string }>(`/api/files/${hostId}/mkdir`, {
+    method: "POST",
+    body: JSON.stringify({ path }),
+  });
+
+export const apiDeleteFile = (hostId: number, path: string) =>
+  request<{ ok: boolean; path: string }>(
+    `/api/files/${hostId}/delete?path=${encodeURIComponent(path)}`,
+    { method: "DELETE" }
+  );
+
+export async function apiUploadFile(hostId: number, dirPath: string, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  const url = `/api/files/${hostId}/upload?dir_path=${encodeURIComponent(dirPath)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "X-LabOps-CSRF": "1",
+    },
+    body: form,
+  });
+  if (!res.ok) {
+    handleUnauthorizedIfNeeded(url, res.status);
+    const body = (await res.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(body.detail ?? `Upload failed (${res.status})`);
+  }
+  return res.json() as Promise<{ ok: boolean; path: string; size: number }>;
+}
+
+export const apiListProtectedPaths = (signal?: AbortSignal) =>
+  request<ProtectedPath[]>("/api/files/protected-paths", { signal });
+
+export const apiAddProtectedPath = (path_prefix: string, reason: string) =>
+  request<ProtectedPath>("/api/files/protected-paths", {
+    method: "POST",
+    body: JSON.stringify({ path_prefix, reason }),
+  });
+
+export const apiUpdateProtectedPath = (id: number, path_prefix: string, reason: string) =>
+  request<ProtectedPath>(`/api/files/protected-paths/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({ path_prefix, reason }),
+  });
+
+export const apiRemoveProtectedPath = (id: number) =>
+  request<{ ok: boolean }>(`/api/files/protected-paths/${id}`, { method: "DELETE" });
+
+export const apiListGpioPins = (hostId: number, signal?: AbortSignal) =>
+  request<GpioPin[]>(`/api/gpio/${hostId}/pins`, { signal });
+
+export const apiUpdateGpioPin = (
+  hostId: number,
+  pinNumber: number,
+  label: string,
+  note: string
+) =>
+  request<GpioPin>(`/api/gpio/${hostId}/pins/${pinNumber}`, {
+    method: "PUT",
+    body: JSON.stringify({ label, note }),
+  });
+
+export const apiReadLiveGpio = (hostId: number, signal?: AbortSignal) =>
+  request<GpioLiveResponse>(`/api/gpio/live/${hostId}`, { signal });
+
+export const apiValidateConfig = (hostId: number, path: string, content: string) =>
+  request<ValidateResponse>(`/api/files/${hostId}/validate`, {
+    method: "POST",
+    body: JSON.stringify({ path, content }),
+  });
+
+export const apiListContainers = (hostId: number, signal?: AbortSignal) =>
+  request<DockerContainer[]>(`/api/docker/${hostId}/containers`, { signal });
+
+export const apiContainerAction = (
+  hostId: number,
+  containerRef: string,
+  action: "start" | "stop" | "restart"
+) =>
+  request<{ ok: boolean }>(`/api/docker/${hostId}/containers/${containerRef}/${action}`, {
+    method: "POST",
+  });
+
+export const apiContainerLogs = (
+  hostId: number,
+  containerRef: string,
+  tail = 200,
+  signal?: AbortSignal
+) =>
+  request<{ container: string; logs: string }>(
+    `/api/docker/${hostId}/containers/${containerRef}/logs?tail=${tail}`,
+    { signal }
+  );
+
+export const apiListServices = (hostId: number, signal?: AbortSignal) =>
+  request<SystemdService[]>(`/api/system/${hostId}/services`, { signal });
+
+export const apiServiceAction = (
+  hostId: number,
+  unit: string,
+  action: "start" | "stop" | "restart"
+) =>
+  request<{ ok: boolean }>(`/api/system/${hostId}/services/${encodeURIComponent(unit)}/${action}`, {
+    method: "POST",
+  });
+
+export const apiServiceLogs = (
+  hostId: number,
+  unit: string,
+  lines = 100,
+  signal?: AbortSignal
+) =>
+  request<{ unit: string; logs: string }>(
+    `/api/system/${hostId}/services/${encodeURIComponent(unit)}/logs?lines=${lines}`,
+    { signal }
+  );
+
+export const apiReadCron = (hostId: number, signal?: AbortSignal) =>
+  request<{ content: string }>(`/api/system/${hostId}/cron`, { signal });
+
+export const apiListAuditLogs = (limit = 100, signal?: AbortSignal) =>
+  request<AuditEntry[]>(`/api/audit?limit=${limit}`, { signal });

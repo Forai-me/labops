@@ -1,0 +1,167 @@
+export interface AuthUser {
+  username: string;
+  authenticated: boolean;
+}
+
+export type OsFamily = "linux" | "windows" | "macos" | "other";
+
+export interface Host {
+  id: number;
+  name: string;
+  hostname: string;
+  port: number;
+  username: string;
+  description: string;
+  os_family: OsFamily;
+  has_docker: boolean;
+  has_proxmox: boolean;
+  has_gpio: boolean;
+  created_at: string;
+}
+
+export interface HostInput {
+  name: string;
+  hostname: string;
+  port: number;
+  username: string;
+  description: string;
+  os_family: OsFamily;
+  has_docker: boolean;
+  has_proxmox: boolean;
+  has_gpio: boolean;
+  auto_probe?: boolean;
+}
+
+export interface HostHealth {
+  online: boolean;
+  uptime_seconds?: number;
+  load_1m?: number;
+  load_5m?: number;
+  load_15m?: number;
+  cpu_cores?: number;
+  mem_total_mb?: number;
+  mem_used_mb?: number;
+  disk_total_gb?: number;
+  disk_used_gb?: number;
+  disk_pct?: number;
+  temp_c?: number | null;
+  error?: string;
+}
+
+export interface QuickCommand {
+  id: number;
+  label: string;
+  command: string;
+  host_filter: string;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface QuickCommandInput {
+  label: string;
+  command: string;
+  host_filter: string;
+  sort_order: number;
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  mtime: number;
+  permissions: string;
+  writable?: boolean;
+  readonly?: boolean;
+  readonly_reason?: string | null;
+}
+
+export interface FileReadResponse {
+  path: string;
+  content: string;
+  protected_reason: string | null;
+  writable?: boolean;
+  readonly?: boolean;
+  readonly_reason?: string | null;
+}
+
+export interface DiffResponse {
+  path: string;
+  diff: string;
+  has_changes: boolean;
+  protected_reason: string | null;
+}
+
+export interface FileBackup {
+  id: number;
+  host_id: number;
+  path: string;
+  created_at: string;
+  size: number;
+}
+
+export interface ProtectedPath {
+  id: number;
+  path_prefix: string;
+  reason: string;
+}
+
+export interface GpioPin {
+  pin: number;
+  name: string;
+  bcm: number | null;
+  category: string;
+  alt_functions: string;
+  label: string;
+  note: string;
+}
+
+export interface GpioPinLiveState {
+  mode: string;
+  pull: string;
+  level: string;
+  detail: string;
+}
+
+export interface GpioLiveResponse {
+  available: boolean;
+  error?: string;
+  states: Record<string, GpioPinLiveState>;
+}
+
+export interface DockerContainer {
+  id: string;
+  name: string;
+  image: string;
+  status: string;
+  state: string;
+  ports: string;
+}
+
+export interface ValidateResponse {
+  valid: boolean;
+  validator: string;
+  message: string;
+}
+
+export interface TwoFactorSetup {
+  secret: string;
+  otpauth_uri: string;
+}
+
+export interface SystemdService {
+  unit: string;
+  load: string;
+  active: string;
+  sub: string;
+  description: string;
+}
+
+export interface AuditEntry {
+  id: number;
+  username: string;
+  action: string;
+  target: string;
+  detail: string;
+  created_at: string;
+}

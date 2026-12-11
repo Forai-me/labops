@@ -1,0 +1,29 @@
+services:
+  labops:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: labops
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${LABOPS_BIND_IP:-127.0.0.1}:8000:8000"
+    volumes:
+      - labops_data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3); sys.exit(0 if r.status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  labops_data:
