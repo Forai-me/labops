@@ -165,3 +165,16 @@ export interface AuditEntry {
   detail: string;
   created_at: string;
 }
+
+export interface ApiToken {
+  id: number;
+  name: string;
+  token_prefix: string;
+  scope: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface ApiTokenCreated extends ApiToken {
+  token: string;
+}

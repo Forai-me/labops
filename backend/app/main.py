@@ -13,7 +13,19 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from app.auth import is_valid_origin
 from app.config import settings, validate_runtime_settings
 from app.db import init_db
-from app.routers import audit, auth, commands, docker_ops, files, gpio, hosts, system_ops, terminal
+from app.routers import (
+    audit,
+    auth,
+    commands,
+    docker_ops,
+    files,
+    gpio,
+    hosts,
+    summary,
+    system_ops,
+    terminal,
+    tokens,
+)
 from app.ssh_service import ssh_pool
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -79,6 +91,8 @@ app.include_router(files.router)
 app.include_router(gpio.router)
 app.include_router(system_ops.router)
 app.include_router(audit.router)
+app.include_router(tokens.router)
+app.include_router(summary.router)
 app.include_router(terminal.router)
 
 

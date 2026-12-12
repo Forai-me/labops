@@ -16,6 +16,8 @@ from app.config import settings
 from app.db import get_db, utc_now_iso
 
 SESSION_COOKIE_NAME = "labops_session"
+SUMMARY_TOKEN_SCOPE = "summary:read"
+API_TOKEN_PREFIX = "lo_sum_"
 TRUSTED_PROXY_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 _password_hasher = PasswordHasher()
 
@@ -282,3 +284,78 @@ async def authenticate_websocket(websocket: WebSocket) -> str | None:
     """Validate session cookie on a WebSocket handshake."""
     token = websocket.cookies.get(SESSION_COOKIE_NAME)
     return await verify_session_token(token)
+
+
+def hash_api_token(raw_token: str) -> str:
+    """Return a SHA-256 hex digest for a high-entropy API Bearer token."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def generate_api_token() -> tuple[str, str, str]:
+    """Generate a new summary read-only token returning (raw_token, display_prefix, sha256_hash)."""
+    raw = f"{API_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+    prefix = raw[:15]
+    return raw, prefix, hash_api_token(raw)
+
+
+async def verify_summary_bearer_token(raw_token: str) -> str | None:
+    """Verify a Bearer token against SQLite `api_tokens` with strict `summary:read` scope."""
+    cleaned = raw_token.strip()
+    if not cleaned:
+        return None
+    digest = hash_api_token(cleaned)
+    async with get_db() as db:
+        cursor = await db.execute(
+            "SELECT id, name, scope FROM api_tokens WHERE token_hash = ?",
+            (digest,),
+        )
+        row = await cursor.fetchone()
+        if row is None or str(row["scope"]) != SUMMARY_TOKEN_SCOPE:
+            return None
+        await db.execute(
+            "UPDATE api_tokens SET last_used_at = ? WHERE id = ?",
+            (utc_now_iso(), int(row["id"])),
+        )
+        await db.commit()
+        return f"token:{row['name']}"
+
+
+async def require_summary_auth(
+    request: Request,
+    labops_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+) -> tuple[str, bool]:
+    """Allow either a `summary:read` Bearer token or an authenticated admin session cookie.
+
+    Returns `(principal, is_session_admin)`.
+    """
+    auth_header = (request.headers.get("authorization") or "").strip()
+    if auth_header:
+        parts = auth_header.split(None, 1)
+        if len(parts) != 2 or parts[0].lower() != "bearer":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid Authorization header",
+            )
+        rate_key = f"bearer:{get_client_ip(request)}"
+        if rate_limiter.is_limited(rate_key):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed token attempts",
+            )
+        principal = await verify_summary_bearer_token(parts[1])
+        if not principal:
+            rate_limiter.record_failure(rate_key)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid API token",
+            )
+        rate_limiter.reset(rate_key)
+        return (principal, False)
+
+    username = await verify_session_token(labops_session)
+    if not username:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+        )
+    return (username, True)
