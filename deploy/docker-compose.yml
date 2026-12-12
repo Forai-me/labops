@@ -1,5 +1,6 @@
 services:
   labops:
+    image: ghcr.io/forai-me/labops:latest
     build:
       context: ..
       dockerfile: deploy/Dockerfile
