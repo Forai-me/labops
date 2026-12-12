@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>Статус:</strong> Public Beta (<code>v0.5.2</code>) · <strong>Лицензия:</strong> <a href="LICENSE">MIT</a>
+  <strong>Статус:</strong> Public Beta (<code>v0.5.3</code>) · <strong>Лицензия:</strong> <a href="LICENSE">MIT</a>
 </p>
 
 ---

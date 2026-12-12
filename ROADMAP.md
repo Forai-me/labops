@@ -128,6 +128,7 @@
   - Кнопка `Open UI ↗` в карточке Docker-контейнера на основе Docker labels (`homepage.href` / `labops.url`).
 - [x] **`v0.5.1` — Прозрачный логотип для `Homepage`:** добавлен `frontend/public/logo-transparent.png` (256×256 без тёмной подложки) и обновлён сниппет `services.yaml` в настройках (включая `icon` и подсказку про локальный `url` при самоподписанном TLS).
 - [x] **`v0.5.2` — Публикация Docker-образов в GHCR (`ghcr.io/forai-me/labops`):** добавлен workflow `.github/workflows/release.yml` с multi-arch сборкой (`linux/amd64` + `linux/arm64`) по тегам `v*`, оптимизирован `deploy/Dockerfile` (`--platform=$BUILDPLATFORM` для сборки фронтенда) и добавлен `image: ghcr.io/forai-me/labops:latest` в `deploy/docker-compose.yml`.
+- [x] **`v0.5.3` — Исправление выделения в редакторе файлов (`FilesView.tsx`, `editorConfig.ts`):** снижена непрозрачность `.cm-activeLine` (перестала перекрывать слой выделения на текущей строке), повышен контраст `.cm-selectionBackground` в тёмной и светлой темах и отключён `highlightSelectionMatches`.
 
 ---
 

@@ -140,12 +140,19 @@ const labopsEditorTheme = EditorView.theme(
       borderLeftColor: "#22d3ee",
       borderLeftWidth: "2px",
     },
-    "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
+    "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-content ::selection":
       {
-        backgroundColor: "rgba(56, 189, 248, 0.28)",
+        backgroundColor: "rgba(56, 189, 248, 0.38)",
       },
+    ".cm-selectionBackground": {
+      backgroundColor: "rgba(56, 189, 248, 0.22)",
+    },
+    ".cm-selectionMatch": {
+      backgroundColor: "rgba(56, 189, 248, 0.14)",
+      outline: "1px solid rgba(56, 189, 248, 0.3)",
+    },
     ".cm-activeLine": {
-      backgroundColor: "rgba(15, 23, 42, 0.85)",
+      backgroundColor: "rgba(148, 163, 184, 0.08)",
     },
     ".cm-gutters": {
       backgroundColor: "#060c1a",
@@ -226,12 +233,19 @@ const labopsLightEditorTheme = EditorView.theme(
       borderLeftColor: "#0284c7",
       borderLeftWidth: "2px",
     },
-    "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
+    "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-content ::selection":
       {
-        backgroundColor: "rgba(2, 132, 199, 0.22)",
+        backgroundColor: "rgba(2, 132, 199, 0.3)",
       },
+    ".cm-selectionBackground": {
+      backgroundColor: "rgba(2, 132, 199, 0.16)",
+    },
+    ".cm-selectionMatch": {
+      backgroundColor: "rgba(2, 132, 199, 0.12)",
+      outline: "1px solid rgba(2, 132, 199, 0.3)",
+    },
     ".cm-activeLine": {
-      backgroundColor: "rgba(203, 213, 225, 0.45)",
+      backgroundColor: "rgba(15, 23, 42, 0.05)",
     },
     ".cm-gutters": {
       backgroundColor: "#e2e8f0",

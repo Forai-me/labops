@@ -1292,6 +1292,7 @@ export function FilesView({
                   value={activeTab.content}
                   height="100%"
                   theme={resolvedTheme === "light" ? labopsLightTheme : labopsDarkTheme}
+                  basicSetup={{ highlightSelectionMatches: false }}
                   extensions={editorExtensions}
                   editable={!activeTab.isReadOnly}
                   readOnly={activeTab.isReadOnly}
