@@ -9,6 +9,7 @@ import {
   LabIconDefs,
   MoreIcon,
   NodesIcon,
+  ProxmoxIcon,
   SettingsIcon,
   SystemIcon,
   TerminalIcon,
@@ -29,6 +30,9 @@ const FilesView = lazy(() =>
 const GpioView = lazy(() =>
   import("./components/GpioView").then((m) => ({ default: m.GpioView }))
 );
+const ProxmoxView = lazy(() =>
+  import("./components/ProxmoxView").then((m) => ({ default: m.ProxmoxView }))
+);
 const SettingsView = lazy(() =>
   import("./components/SettingsView").then((m) => ({ default: m.SettingsView }))
 );
@@ -47,7 +51,15 @@ function TabFallback() {
   );
 }
 
-type TabKey = "dashboard" | "files" | "docker" | "terminal" | "gpio" | "system" | "settings";
+type TabKey =
+  | "dashboard"
+  | "files"
+  | "docker"
+  | "proxmox"
+  | "terminal"
+  | "gpio"
+  | "system"
+  | "settings";
 
 const MOBILE_PRIMARY_TABS: ReadonlySet<TabKey> = new Set([
   "dashboard",
@@ -199,6 +211,7 @@ export default function App() {
     { key: "dashboard", label: "Nodes", icon: NodesIcon },
     { key: "files", label: "Files", icon: FilesIcon },
     { key: "docker", label: "Docker", icon: DockerIcon },
+    { key: "proxmox", label: "Proxmox", icon: ProxmoxIcon },
     { key: "terminal", label: "Terminal", icon: TerminalIcon },
     { key: "gpio", label: "GPIO", icon: GpioIcon },
     { key: "system", label: "System", icon: SystemIcon },
@@ -355,6 +368,16 @@ export default function App() {
             />
           </Suspense>
         )}
+        {activeTab === "proxmox" && (
+          <Suspense fallback={<TabFallback />}>
+            <ProxmoxView
+              hosts={hosts}
+              selectedHostId={selectedHostId}
+              onSelectHostId={setSelectedHostId}
+              onGoToSettings={goToSettingsHosts}
+            />
+          </Suspense>
+        )}
         {visitedTabs.terminal && (
           <div className={activeTab === "terminal" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
             <Suspense fallback={<TabFallback />}>
@@ -432,7 +455,7 @@ export default function App() {
                 <FluentCancel className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {mobileMoreItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.key;

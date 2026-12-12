@@ -9,7 +9,7 @@ import {
 } from "@react-symbols/icons/fluent";
 import { FolderOpen } from "@react-symbols/icons/folders";
 import { FileIcon, FolderIcon } from "@react-symbols/icons/utils";
-import { MoreHorizontal, Server, SlidersHorizontal } from "lucide-react";
+import { Boxes, MoreHorizontal, Server, SlidersHorizontal } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
 
 export interface LabIconProps {
@@ -132,6 +132,10 @@ export function FilesIcon({ className = "h-4 w-4", active }: LabIconProps) {
 
 export function DockerIcon({ className = "h-4 w-4", active }: LabIconProps) {
   return <FluentSymbolConstructor {...useFluentNavProps(className, active)} />;
+}
+
+export function ProxmoxIcon({ className = "h-4 w-4", active }: LabIconProps) {
+  return <Boxes {...useLucideNavProps(className, active)} />;
 }
 
 export function TerminalIcon({ className = "h-4 w-4", active }: LabIconProps) {
