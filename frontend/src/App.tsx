@@ -15,6 +15,7 @@ import {
   type LabIconProps,
 } from "./components/LabIcons";
 import { LoginView } from "./components/LoginView";
+import type { FileOpenRequest } from "./components/FilesView";
 import type { SettingsSubTab } from "./components/settings/shared";
 import type { TerminalOpenRequest } from "./components/TerminalView";
 import { useSelectedHost } from "./hooks/useSelectedHost";
@@ -68,6 +69,8 @@ export default function App() {
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [terminalRequest, setTerminalRequest] = useState<TerminalOpenRequest | null>(null);
   const terminalSeqRef = useRef(0);
+  const [fileRequest, setFileRequest] = useState<FileOpenRequest | null>(null);
+  const fileSeqRef = useRef(0);
   const [visitedTabs, setVisitedTabs] = useState<{ files: boolean; terminal: boolean }>({
     files: false,
     terminal: false,
@@ -81,6 +84,7 @@ export default function App() {
     setCommands([]);
     setWorkspaceError(null);
     setTerminalRequest(null);
+    setFileRequest(null);
     setActiveTab("dashboard");
     setMobileMoreOpen(false);
     setVisitedTabs({ files: false, terminal: false });
@@ -181,6 +185,22 @@ export default function App() {
 
   const handleConsumeOpenRequest = useCallback(() => {
     setTerminalRequest(null);
+  }, []);
+
+  const handleOpenFile = useCallback(
+    (hostId: number, path: string) => {
+      fileSeqRef.current += 1;
+      setSelectedHostId(hostId);
+      setFileRequest({ hostId, path, seq: fileSeqRef.current });
+      setVisitedTabs((prev) => (prev.files ? prev : { ...prev, files: true }));
+      setMobileMoreOpen(false);
+      setActiveTab("files");
+    },
+    [setSelectedHostId]
+  );
+
+  const handleConsumeFileRequest = useCallback(() => {
+    setFileRequest(null);
   }, []);
 
   if (checkingAuth) {
@@ -341,6 +361,8 @@ export default function App() {
                 selectedHostId={selectedHostId}
                 onSelectHostId={setSelectedHostId}
                 onOpenTerminal={handleOpenTerminal}
+                openRequest={fileRequest}
+                onConsumeOpenRequest={handleConsumeFileRequest}
               />
             </Suspense>
           </div>
@@ -352,6 +374,7 @@ export default function App() {
               selectedHostId={selectedHostId}
               onSelectHostId={setSelectedHostId}
               onGoToSettings={goToSettingsHosts}
+              onOpenFile={handleOpenFile}
             />
           </Suspense>
         )}

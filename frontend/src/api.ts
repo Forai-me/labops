@@ -1,6 +1,8 @@
 import type {
   AuditEntry,
   AuthUser,
+  ComposeAction,
+  ComposeStack,
   DiffResponse,
   DockerContainer,
   FileBackup,
@@ -302,6 +304,60 @@ export const apiContainerLogs = (
     `/api/docker/${hostId}/containers/${containerRef}/logs?tail=${tail}`,
     { signal }
   );
+
+export const apiListComposeStacks = (hostId: number, signal?: AbortSignal) =>
+  request<ComposeStack[]>(`/api/docker/${hostId}/stacks`, { signal });
+
+export async function apiRunComposeStackAction(
+  hostId: number,
+  project: string,
+  configFile: string,
+  action: ComposeAction,
+  onChunk: (chunk: string) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const url = `/api/docker/${hostId}/stacks/action`;
+  const res = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      "X-LabOps-CSRF": "1",
+    },
+    body: JSON.stringify({ project, config_file: configFile, action }),
+    signal,
+  });
+
+  if (!res.ok) {
+    handleUnauthorizedIfNeeded(url, res.status);
+    let detail = `HTTP ${res.status}`;
+    try {
+      const data = (await res.json()) as { detail?: string };
+      if (data.detail) detail = data.detail;
+    } catch {
+      // ignore non-JSON errors
+    }
+    throw new ApiError(detail, res.status);
+  }
+
+  if (!res.body) {
+    const text = await res.text();
+    if (text) onChunk(text);
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      onChunk(decoder.decode(value, { stream: true }));
+    }
+  }
+  const tail = decoder.decode();
+  if (tail) onChunk(tail);
+}
 
 export const apiListServices = (hostId: number, signal?: AbortSignal) =>
   request<SystemdService[]>(`/api/system/${hostId}/services`, { signal });

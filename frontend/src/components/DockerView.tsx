@@ -7,8 +7,16 @@ import {
   FluentSymbolFile,
   FluentSync,
 } from "@react-symbols/icons/fluent";
-import { apiContainerAction, apiContainerLogs, apiListContainers, isAbortError } from "../api";
-import type { DockerContainer, Host } from "../types";
+import { ArrowDownToLine, ExternalLink, FileCode2, Layers } from "lucide-react";
+import {
+  apiContainerAction,
+  apiContainerLogs,
+  apiListComposeStacks,
+  apiListContainers,
+  apiRunComposeStackAction,
+  isAbortError,
+} from "../api";
+import type { ComposeAction, ComposeStack, DockerContainer, Host } from "../types";
 import { ConfirmDialog, LogViewerModal } from "./Modal";
 
 interface DockerViewProps {
@@ -16,13 +24,17 @@ interface DockerViewProps {
   selectedHostId: number;
   onSelectHostId: (hostId: number) => void;
   onGoToSettings: () => void;
+  onOpenFile: (hostId: number, path: string) => void;
 }
+
+type DockerSubTab = "containers" | "stacks";
 
 export function DockerView({
   hosts,
   selectedHostId,
   onSelectHostId,
   onGoToSettings,
+  onOpenFile,
 }: DockerViewProps) {
   const dockerHosts = useMemo(() => hosts.filter((h) => h.has_docker), [hosts]);
   const activeHost = useMemo(
@@ -31,7 +43,9 @@ export function DockerView({
   );
   const hostId = activeHost?.id ?? 0;
 
+  const [subTab, setSubTab] = useState<DockerSubTab>("containers");
   const [containers, setContainers] = useState<DockerContainer[]>([]);
+  const [stacks, setStacks] = useState<ComposeStack[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
@@ -39,18 +53,29 @@ export function DockerView({
     name: string;
     action: "stop" | "restart";
   } | null>(null);
+  const [confirmStackAction, setConfirmStackAction] = useState<{
+    stack: ComposeStack;
+    configFile: string;
+    action: ComposeAction;
+  } | null>(null);
 
-  const [logsModal, setLogsModal] = useState<{ name: string; logs: string } | null>(null);
+  const [logsModal, setLogsModal] = useState<{
+    title: string;
+    logs: string;
+    streaming?: boolean;
+  } | null>(null);
+
   const listAbortRef = useRef<AbortController | null>(null);
   const logsAbortRef = useRef<AbortController | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
 
-  const markBusy = useCallback((name: string, busy: boolean) => {
+  const markBusy = useCallback((id: string, busy: boolean) => {
     setBusyIds((prev) => {
       const next = new Set(prev);
       if (busy) {
-        next.add(name);
+        next.add(id);
       } else {
-        next.delete(name);
+        next.delete(id);
       }
       return next;
     });
@@ -59,13 +84,16 @@ export function DockerView({
   useEffect(() => {
     setLogsModal(null);
     setConfirmAction(null);
+    setConfirmStackAction(null);
     logsAbortRef.current?.abort();
+    streamAbortRef.current?.abort();
   }, [hostId]);
 
-  const loadContainers = useCallback(async () => {
+  const loadData = useCallback(async () => {
     listAbortRef.current?.abort();
     if (!hostId) {
       setContainers([]);
+      setStacks([]);
       setError(null);
       setLoading(false);
       return;
@@ -75,34 +103,48 @@ export function DockerView({
     setLoading(true);
     setError(null);
     try {
-      const list = await apiListContainers(hostId, controller.signal);
-      if (controller.signal.aborted) return;
-      setContainers(list);
+      if (subTab === "containers") {
+        const list = await apiListContainers(hostId, controller.signal);
+        if (controller.signal.aborted) return;
+        setContainers(list);
+      } else {
+        const list = await apiListComposeStacks(hostId, controller.signal);
+        if (controller.signal.aborted) return;
+        setStacks(list);
+      }
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
-      setContainers([]);
-      setError(err instanceof Error ? err.message : "Failed to load containers");
+      if (subTab === "containers") setContainers([]);
+      else setStacks([]);
+      setError(
+        err instanceof Error
+          ? err.message
+          : subTab === "containers"
+            ? "Failed to load containers"
+            : "Failed to load Compose stacks"
+      );
     } finally {
       if (listAbortRef.current === controller) {
         setLoading(false);
       }
     }
-  }, [hostId]);
+  }, [hostId, subTab]);
 
   useEffect(() => {
-    void loadContainers();
+    void loadData();
     return () => {
       listAbortRef.current?.abort();
       logsAbortRef.current?.abort();
+      streamAbortRef.current?.abort();
     };
-  }, [loadContainers]);
+  }, [loadData]);
 
   async function executeAction(name: string, action: "start" | "stop" | "restart") {
     markBusy(name, true);
     setError(null);
     try {
       await apiContainerAction(hostId, name, action);
-      await loadContainers();
+      await loadData();
     } catch (err) {
       if (!isAbortError(err)) {
         setError(err instanceof Error ? err.message : `Failed to ${action} ${name}`);
@@ -121,7 +163,7 @@ export function DockerView({
     try {
       const data = await apiContainerLogs(hostId, name, 200, controller.signal);
       if (controller.signal.aborted) return;
-      setLogsModal({ name, logs: data.logs || "(no logs)" });
+      setLogsModal({ title: name, logs: data.logs || "(no logs)" });
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : "Failed to load logs");
@@ -130,10 +172,62 @@ export function DockerView({
     }
   }
 
+  async function executeStackAction(
+    stack: ComposeStack,
+    configFile: string,
+    action: ComposeAction
+  ) {
+    streamAbortRef.current?.abort();
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
+    const busyKey = `stack:${stack.project}`;
+    markBusy(busyKey, true);
+    setError(null);
+
+    const actionLabel = action === "pull_up" ? "pull && up -d" : action;
+    setLogsModal({
+      title: `${stack.project} (${actionLabel})`,
+      logs: "Connecting to host...\n",
+      streaming: true,
+    });
+
+    let firstChunk = true;
+    try {
+      await apiRunComposeStackAction(
+        hostId,
+        stack.project,
+        configFile,
+        action,
+        (chunk) => {
+          setLogsModal((prev) => {
+            if (!prev) return prev;
+            const nextLogs = firstChunk ? chunk : `${prev.logs}${chunk}`;
+            firstChunk = false;
+            return { ...prev, logs: nextLogs };
+          });
+        },
+        controller.signal
+      );
+      if (!controller.signal.aborted) {
+        setLogsModal((prev) => (prev ? { ...prev, streaming: false } : null));
+        await loadData();
+      }
+    } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) return;
+      const msg = err instanceof Error ? err.message : "Compose command failed";
+      setLogsModal((prev) =>
+        prev ? { ...prev, logs: `${prev.logs}\n[Error] ${msg}\n`, streaming: false } : null
+      );
+    } finally {
+      markBusy(busyKey, false);
+    }
+  }
+
   if (hosts.length === 0) {
     return (
       <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-sm text-slate-600 dark:text-slate-400 space-y-3">
-        <p>Add a host in Settings first to manage Docker containers.</p>
+        <p>Add a host in Settings first to manage Docker containers and Compose stacks.</p>
         <button
           type="button"
           onClick={onGoToSettings}
@@ -170,14 +264,48 @@ export function DockerView({
         <div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-white flex items-center gap-2">
             <Docker className="h-5 w-5" aria-hidden="true" />
-            Docker Containers
+            Docker
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Lightweight container status, lifecycle control, and logs over SSH
+            Containers, Compose stacks, Open UI links, and live logs over SSH
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="Docker sections"
+            className="flex items-center gap-1 rounded-xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === "containers"}
+              onClick={() => setSubTab("containers")}
+              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                subTab === "containers"
+                  ? "bg-cyan-600 text-white"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-800"
+              }`}
+            >
+              Containers
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === "stacks"}
+              onClick={() => setSubTab("stacks")}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                subTab === "stacks"
+                  ? "bg-cyan-600 text-white"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-800"
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              Compose Stacks
+            </button>
+          </div>
+
           <select
             aria-label="Select Docker host"
             value={hostId}
@@ -192,7 +320,7 @@ export function DockerView({
           </select>
           <button
             type="button"
-            onClick={() => void loadContainers()}
+            onClick={() => void loadData()}
             disabled={loading}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-800 transition"
           >
@@ -211,107 +339,261 @@ export function DockerView({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {containers.map((c) => {
-          const isRunning = c.state.toLowerCase() === "running";
-          const isBusy = busyIds.has(c.name);
-          return (
-            <div
-              key={c.id}
-              className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-4 flex flex-col justify-between gap-3 shadow-sm dark:shadow-none"
-            >
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-semibold text-slate-900 dark:text-white truncate">
-                    {c.name}
-                  </h3>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0 ${
-                      isRunning
-                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400"
-                        : "bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
-                    }`}
-                  >
-                    {c.state}
-                  </span>
+      {subTab === "containers" ? (
+        <>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {containers.map((c) => {
+              const isRunning = c.state.toLowerCase() === "running";
+              const isBusy = busyIds.has(c.name);
+              return (
+                <div
+                  key={c.id}
+                  className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-4 flex flex-col justify-between gap-3 shadow-sm dark:shadow-none"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-semibold text-slate-900 dark:text-white truncate">
+                        {c.name}
+                      </h3>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0 ${
+                          isRunning
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400"
+                            : "bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                        }`}
+                      >
+                        {c.state}
+                      </span>
+                    </div>
+                    <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {c.image}
+                    </p>
+                    <p className="text-xs text-slate-700 dark:text-slate-300">{c.status}</p>
+                    {c.compose_project && (
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <span className="inline-flex items-center gap-1 rounded bg-slate-200/80 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:text-slate-300">
+                          <Layers className="h-2.5 w-2.5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                          {c.compose_project}
+                        </span>
+                      </div>
+                    )}
+                    {c.ports && (
+                      <p className="font-mono text-[11px] text-cyan-700 dark:text-cyan-400 break-all">
+                        {c.ports}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-300/90 dark:border-slate-800">
+                    {!isRunning ? (
+                      <button
+                        type="button"
+                        onClick={() => void executeAction(c.name, "start")}
+                        disabled={isBusy}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-600/20 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-600/30 disabled:opacity-40 transition"
+                      >
+                        <FluentPlay className="h-3 w-3" aria-hidden="true" /> Start
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAction({ name: c.name, action: "stop" })}
+                        disabled={isBusy}
+                        className="inline-flex items-center gap-1 rounded-lg bg-rose-100 dark:bg-rose-600/20 px-2.5 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-600/30 disabled:opacity-40 transition"
+                      >
+                        <FluentStop className="h-3 w-3" aria-hidden="true" /> Stop
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction({ name: c.name, action: "restart" })}
+                      disabled={isBusy}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+                    >
+                      <FluentDebugRestart className="h-3 w-3" aria-hidden="true" /> Restart
+                    </button>
+
+                    <div className="ml-auto flex items-center gap-1.5">
+                      {c.ui_url && (
+                        <a
+                          href={c.ui_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`Open ${c.ui_url}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/60 dark:border-cyan-500/35 bg-cyan-50 dark:bg-cyan-500/10 px-2.5 py-1 text-xs font-medium text-cyan-800 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-500/20 transition"
+                        >
+                          Open UI
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleViewLogs(c.name)}
+                        disabled={isBusy}
+                        className="inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-cyan-700 dark:text-cyan-300 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+                      >
+                        <FluentSymbolFile className="h-3 w-3" aria-hidden="true" /> Logs
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {c.image}
-                </p>
-                <p className="text-xs text-slate-700 dark:text-slate-300">{c.status}</p>
-                {c.ports && (
-                  <p className="font-mono text-[11px] text-cyan-700 dark:text-cyan-400 break-all">
-                    {c.ports}
-                  </p>
-                )}
-              </div>
+              );
+            })}
+          </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-300/90 dark:border-slate-800">
-                {!isRunning ? (
-                  <button
-                    type="button"
-                    onClick={() => void executeAction(c.name, "start")}
-                    disabled={isBusy}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-600/20 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-600/30 disabled:opacity-40 transition"
-                  >
-                    <FluentPlay className="h-3 w-3" aria-hidden="true" /> Start
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmAction({ name: c.name, action: "stop" })}
-                    disabled={isBusy}
-                    className="inline-flex items-center gap-1 rounded-lg bg-rose-100 dark:bg-rose-600/20 px-2.5 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-600/30 disabled:opacity-40 transition"
-                  >
-                    <FluentStop className="h-3 w-3" aria-hidden="true" /> Stop
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setConfirmAction({ name: c.name, action: "restart" })}
-                  disabled={isBusy}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
-                >
-                  <FluentDebugRestart className="h-3 w-3" aria-hidden="true" /> Restart
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleViewLogs(c.name)}
-                  disabled={isBusy}
-                  className="ml-auto inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-cyan-700 dark:text-cyan-300 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
-                >
-                  <FluentSymbolFile className="h-3 w-3" aria-hidden="true" /> Logs
-                </button>
-              </div>
+          {!loading && containers.length === 0 && !error && (
+            <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              No containers found on this host.
             </div>
-          );
-        })}
-      </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {stacks.map((stack) => {
+              const primaryFile = stack.config_files[0] ?? "";
+              const isBusy = busyIds.has(`stack:${stack.project}`);
+              const allRunning =
+                stack.services_total > 0 && stack.services_running === stack.services_total;
+              return (
+                <div
+                  key={stack.project}
+                  className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-4 flex flex-col justify-between gap-3 shadow-sm dark:shadow-none"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
+                          <Layers
+                            className="h-4 w-4 text-cyan-600 dark:text-cyan-400 shrink-0"
+                            aria-hidden="true"
+                          />
+                          {stack.project}
+                        </h3>
+                        {primaryFile && (
+                          <p
+                            className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5"
+                            title={primaryFile}
+                          >
+                            {primaryFile}
+                          </p>
+                        )}
+                      </div>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0 ${
+                          allRunning
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400"
+                            : "bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                        }`}
+                      >
+                        {stack.status}
+                      </span>
+                    </div>
 
-      {!loading && containers.length === 0 && !error && (
-        <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-          No containers found on this host.
-        </div>
+                    {stack.containers.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {stack.containers.map((name) => (
+                          <span
+                            key={name}
+                            className="rounded bg-slate-200/80 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:text-slate-300"
+                          >
+                            {name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-300/90 dark:border-slate-800">
+                    <button
+                      type="button"
+                      disabled={!primaryFile || isBusy}
+                      onClick={() => primaryFile && onOpenFile(hostId, primaryFile)}
+                      title={
+                        primaryFile
+                          ? `Edit ${primaryFile} in LabOps Files`
+                          : "Compose file path unknown"
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+                    >
+                      <FileCode2 className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                      Edit Compose
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!primaryFile || isBusy}
+                      onClick={() =>
+                        primaryFile &&
+                        setConfirmStackAction({
+                          stack,
+                          configFile: primaryFile,
+                          action: "restart",
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+                    >
+                      <FluentDebugRestart className="h-3 w-3" aria-hidden="true" />
+                      Restart
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!primaryFile || isBusy}
+                      onClick={() =>
+                        primaryFile &&
+                        setConfirmStackAction({
+                          stack,
+                          configFile: primaryFile,
+                          action: "pull_up",
+                        })
+                      }
+                      className="ml-auto inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-3 py-1 text-xs font-medium text-white hover:bg-cyan-500 disabled:opacity-40 transition"
+                    >
+                      <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+                      Pull & Up
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {!loading && stacks.length === 0 && !error && (
+            <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              No Docker Compose projects discovered on this host.
+            </div>
+          )}
+        </>
       )}
 
       <LogViewerModal
         open={logsModal !== null}
         title={
           logsModal ? (
-            <>
-              Logs: <span className="font-mono text-cyan-700 dark:text-cyan-400">{logsModal.name}</span>
-            </>
+            <span className="inline-flex items-center gap-2">
+              <span>
+                Logs:{" "}
+                <span className="font-mono text-cyan-700 dark:text-cyan-400">
+                  {logsModal.title}
+                </span>
+              </span>
+              {logsModal.streaming && (
+                <span className="rounded-full bg-cyan-100 dark:bg-cyan-950 px-2 py-0.5 text-[10px] font-medium text-cyan-800 dark:text-cyan-300 animate-pulse">
+                  running...
+                </span>
+              )}
+            </span>
           ) : null
         }
         logs={logsModal?.logs ?? ""}
-        onClose={() => setLogsModal(null)}
+        onClose={() => {
+          streamAbortRef.current?.abort();
+          setLogsModal(null);
+        }}
       />
 
       <ConfirmDialog
         open={confirmAction !== null}
-        title={
-          confirmAction?.action === "stop" ? "Stop container?" : "Restart container?"
-        }
+        title={confirmAction?.action === "stop" ? "Stop container?" : "Restart container?"}
         message={
           confirmAction ? (
             <>
@@ -323,7 +605,11 @@ export function DockerView({
               <span className="font-mono text-slate-900 dark:text-cyan-300">
                 {confirmAction.name}
               </span>{" "}
-              on <span className="font-medium text-slate-900 dark:text-white">{activeHost?.name}</span>?
+              on{" "}
+              <span className="font-medium text-slate-900 dark:text-white">
+                {activeHost?.name}
+              </span>
+              ?
             </>
           ) : null
         }
@@ -336,6 +622,51 @@ export function DockerView({
           const target = confirmAction;
           setConfirmAction(null);
           void executeAction(target.name, target.action);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmStackAction !== null}
+        title={
+          confirmStackAction?.action === "pull_up"
+            ? "Pull images & redeploy stack?"
+            : "Restart Compose stack?"
+        }
+        message={
+          confirmStackAction ? (
+            <div className="space-y-1.5">
+              <p>
+                Run{" "}
+                <span className="font-mono font-semibold text-slate-900 dark:text-cyan-300">
+                  {confirmStackAction.action === "pull_up"
+                    ? "docker compose pull && up -d"
+                    : `docker compose ${confirmStackAction.action}`}
+                </span>{" "}
+                for stack{" "}
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  {confirmStackAction.stack.project}
+                </span>{" "}
+                on{" "}
+                <span className="font-medium text-slate-900 dark:text-white">
+                  {activeHost?.name}
+                </span>
+                ?
+              </p>
+              <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 break-all">
+                {confirmStackAction.configFile}
+              </p>
+            </div>
+          ) : null
+        }
+        confirmLabel={confirmStackAction?.action === "pull_up" ? "Pull & Up" : "Restart Stack"}
+        variant={confirmStackAction?.action === "pull_up" ? "primary" : "warning"}
+        busy={confirmStackAction ? busyIds.has(`stack:${confirmStackAction.stack.project}`) : false}
+        onCancel={() => setConfirmStackAction(null)}
+        onConfirm={() => {
+          if (!confirmStackAction) return;
+          const { stack, configFile, action } = confirmStackAction;
+          setConfirmStackAction(null);
+          void executeStackAction(stack, configFile, action);
         }}
       />
     </div>

@@ -136,6 +136,22 @@ export interface DockerContainer {
   status: string;
   state: string;
   ports: string;
+  compose_project?: string;
+  compose_config_files?: string;
+  compose_working_dir?: string;
+  ui_url?: string;
+}
+
+export type ComposeAction = "pull_up" | "up" | "restart" | "down";
+
+export interface ComposeStack {
+  project: string;
+  status: string;
+  config_files: string[];
+  working_dir: string;
+  services_total: number;
+  services_running: number;
+  containers: string[];
 }
 
 export interface ValidateResponse {

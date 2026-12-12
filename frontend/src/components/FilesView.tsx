@@ -60,11 +60,19 @@ import { formatUtcToLocal } from "../utils/time";
 import { FilesIcon, SftpItemIcon } from "./LabIcons";
 import { Modal } from "./Modal";
 
+export interface FileOpenRequest {
+  hostId: number;
+  path: string;
+  seq: number;
+}
+
 interface FilesViewProps {
   hosts: Host[];
   selectedHostId: number;
   onSelectHostId: (hostId: number) => void;
   onOpenTerminal: (hostId: number, cwd?: string) => void;
+  openRequest?: FileOpenRequest | null;
+  onConsumeOpenRequest?: () => void;
 }
 
 interface EditorTab {
@@ -128,6 +136,8 @@ export function FilesView({
   selectedHostId,
   onSelectHostId,
   onOpenTerminal,
+  openRequest,
+  onConsumeOpenRequest,
 }: FilesViewProps) {
   const { resolvedTheme } = useTheme();
   const hostId = selectedHostId;
@@ -174,6 +184,7 @@ export function FilesView({
   const fileAbortRef = useRef<AbortController | null>(null);
   const backupsAbortRef = useRef<AbortController | null>(null);
   const saveShortcutRef = useRef<() => void>(() => {});
+  const lastOpenSeqRef = useRef<number>(0);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) ?? null,
@@ -478,6 +489,25 @@ export function FilesView({
     },
     [activeTabId]
   );
+
+  // Open requested file when navigated from another view (e.g. Docker Compose Edit)
+  useEffect(() => {
+    if (!openRequest || openRequest.seq === lastOpenSeqRef.current) return;
+    if (hostId !== openRequest.hostId) return;
+    lastOpenSeqRef.current = openRequest.seq;
+    const normPath = normalizePathInput(openRequest.path);
+    const dir = parentDir(normPath);
+    void navigateToRoot(dir);
+    void openFileTab({
+      name: getBaseName(normPath),
+      path: normPath,
+      is_dir: false,
+      size: 0,
+      mtime: 0,
+      permissions: "",
+    });
+    onConsumeOpenRequest?.();
+  }, [openRequest, hostId, navigateToRoot, openFileTab, onConsumeOpenRequest]);
 
   const updateActiveTabContent = useCallback(
     (val: string) => {
