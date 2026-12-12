@@ -105,7 +105,7 @@ export function DashboardView({
         <button
           type="button"
           onClick={refreshAll}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-800 transition"
         >
           <FluentSync
             className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400"
@@ -152,7 +152,7 @@ export function DashboardView({
                       {host.username}@{host.hostname}:{host.port}
                     </p>
                     <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                      <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-600 dark:text-slate-400">
+                      <span className="rounded bg-slate-200/80 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-600 dark:text-slate-400">
                         {host.os_family}
                       </span>
                       {host.has_docker && (
@@ -177,7 +177,7 @@ export function DashboardView({
                     type="button"
                     onClick={() => void refreshHost(host.id)}
                     title="Refresh host"
-                    className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition"
+                    className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition"
                   >
                     <FluentSync
                       className={`h-4 w-4 ${isLoading ? "animate-spin text-cyan-600 dark:text-cyan-400" : ""}`}
@@ -251,7 +251,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => onOpenTerminal(host.id)}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-800 dark:text-white hover:bg-sky-600 hover:text-white transition"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-800 dark:text-white hover:bg-sky-600 hover:text-white transition"
               >
                 <FluentTerminal className="h-3.5 w-3.5" aria-hidden="true" />
                 Open Terminal

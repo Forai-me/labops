@@ -889,7 +889,7 @@ export function FilesView({
           onClick={() => void handleGoHome()}
           disabled={homeLoading}
           title="Go to home directory (~)"
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-cyan-700 dark:hover:text-cyan-300 disabled:opacity-50"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800 hover:text-cyan-700 dark:hover:text-cyan-300 disabled:opacity-50"
         >
           <Home className={`h-4 w-4 ${homeLoading ? "animate-pulse" : ""}`} />
         </button>
@@ -897,7 +897,7 @@ export function FilesView({
         <button
           onClick={() => void navigateToRoot(parentDir(rootPath))}
           title={`Up to ${parentDir(rootPath)}`}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
         >
           <ArrowUp className="h-4 w-4" />
         </button>
@@ -929,7 +929,7 @@ export function FilesView({
         <button
           onClick={() => void handleRefreshTree()}
           title="Refresh tree"
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
         >
           <FluentSync
             className={`h-4 w-4 ${isRootLoading ? "animate-spin text-cyan-600 dark:text-cyan-400" : ""}`}
@@ -940,7 +940,7 @@ export function FilesView({
         <button
           onClick={() => void handleMkdir()}
           title={`New folder in ${selectedDirPath || rootPath}`}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
         >
           <FluentNewFolder className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -948,7 +948,7 @@ export function FilesView({
         <button
           onClick={() => uploadInputRef.current?.click()}
           title={`Upload file to ${selectedDirPath || rootPath}`}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
         >
           <Upload className="h-4 w-4" />
         </button>
@@ -1120,7 +1120,7 @@ export function FilesView({
                     type="button"
                     onClick={() => setMobileShowEditor(false)}
                     title="Back to file tree"
-                    className="md:hidden inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0 active:bg-slate-100 dark:active:bg-slate-800"
+                    className="md:hidden inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0 active:bg-slate-200 dark:active:bg-slate-800"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     Files
@@ -1161,7 +1161,7 @@ export function FilesView({
                     className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs transition ${
                       lineWrap
                         ? "border-cyan-400 bg-cyan-50 text-cyan-800 dark:border-cyan-500/40 dark:bg-cyan-500/15 dark:text-cyan-300"
-                        : "border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        : "border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-800"
                     }`}
                   >
                     <WrapText className="h-3.5 w-3.5" />
@@ -1172,14 +1172,14 @@ export function FilesView({
                       onOpenTerminal(activeTab.hostId, parentDir(activeTab.path))
                     }
                     title={`Open terminal in ${parentDir(activeTab.path)}`}
-                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2 py-1 text-xs text-cyan-700 dark:text-cyan-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2 py-1 text-xs text-cyan-700 dark:text-cyan-300 hover:bg-slate-200/80 dark:hover:bg-slate-800"
                   >
                     <FluentTerminal className="h-3.5 w-3.5" aria-hidden="true" />
                     <span className="hidden lg:inline">Terminal</span>
                   </button>
                   <button
                     onClick={() => void handleValidate()}
-                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1 text-xs text-emerald-700 dark:text-emerald-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1 text-xs text-emerald-700 dark:text-emerald-300 hover:bg-slate-200/80 dark:hover:bg-slate-800"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     Validate
@@ -1187,7 +1187,7 @@ export function FilesView({
                   <button
                     onClick={() => void handleLoadBackups()}
                     disabled={loadingBackups}
-                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-800 disabled:opacity-50"
                   >
                     <History className="h-3.5 w-3.5" />
                     {loadingBackups ? "Loading..." : "Backups"}
@@ -1328,7 +1328,7 @@ export function FilesView({
                 <button
                   type="button"
                   onClick={closeDiffModal}
-                  className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>

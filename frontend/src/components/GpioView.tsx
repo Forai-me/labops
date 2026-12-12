@@ -310,7 +310,7 @@ export function GpioView({
                     Physical Pin #{selectedPin.pin}
                   </span>
                   {selectedPin.bcm !== null && (
-                    <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-mono text-xs text-emerald-700 dark:text-emerald-300">
+                    <span className="rounded bg-slate-200/80 dark:bg-slate-800 px-2 py-0.5 font-mono text-xs text-emerald-700 dark:text-emerald-300">
                       BCM {selectedPin.bcm}
                     </span>
                   )}

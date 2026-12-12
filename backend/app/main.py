@@ -68,7 +68,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await ssh_pool.close_all()
 
 
-app = FastAPI(title=settings.app_name, version="0.4.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="0.4.1", lifespan=lifespan)
 app.add_middleware(CSRFAndOriginMiddleware)
 
 app.include_router(auth.router)

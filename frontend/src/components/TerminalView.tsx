@@ -748,7 +748,7 @@ export function TerminalView({
               type="button"
               onClick={addTab}
               title="New terminal tab"
-              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-300/80 dark:hover:bg-slate-700 transition"
             >
               <FluentAdd className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Tab</span>
@@ -761,7 +761,7 @@ export function TerminalView({
               onClick={() => void triggerPaste("clean")}
               disabled={!activeTabId}
               title="Clean Paste: send text directly without bracketed-paste sequences (useful for sudo passwords)"
-              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
             >
               <ClipboardPaste className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
               <span>Clean Paste</span>
@@ -773,7 +773,7 @@ export function TerminalView({
               className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition ${
                 showCommands
                   ? "bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  : "bg-slate-200/80 text-slate-700 hover:bg-slate-300/80 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               }`}
             >
               <FluentSymbolEvent
@@ -867,7 +867,7 @@ export function TerminalView({
               <button
                 type="button"
                 onClick={closePopover}
-                className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                className="rounded p-0.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 <FluentCancel className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -902,7 +902,7 @@ export function TerminalView({
                       )
                     }
                     title={pastePopover.masked ? "Show" : "Hide"}
-                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
                   >
                     {pastePopover.masked ? (
                       <Eye className="h-3.5 w-3.5" />
@@ -939,7 +939,7 @@ export function TerminalView({
                 <button
                   type="button"
                   onClick={closePopover}
-                  className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>
@@ -967,7 +967,7 @@ export function TerminalView({
                 sendText(k.seq);
                 actionsRef.current?.focus();
               }}
-              className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-xs font-mono text-slate-800 dark:text-slate-200 active:bg-sky-600 active:text-white"
+              className="shrink-0 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-mono text-slate-800 dark:text-slate-200 active:bg-sky-600 active:text-white"
             >
               {k.label}
             </button>

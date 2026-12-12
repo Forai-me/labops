@@ -193,7 +193,7 @@ export function DockerView({
             type="button"
             onClick={() => void loadContainers()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-800 transition"
           >
             <FluentSync
               className={`h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400 ${loading ? "animate-spin" : ""}`}
@@ -228,7 +228,7 @@ export function DockerView({
                     className={`rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0 ${
                       isRunning
                         ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400"
-                        : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                        : "bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
                     }`}
                   >
                     {c.state}
@@ -269,7 +269,7 @@ export function DockerView({
                   type="button"
                   onClick={() => setConfirmAction({ name: c.name, action: "restart" })}
                   disabled={isBusy}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
                 >
                   <FluentDebugRestart className="h-3 w-3" aria-hidden="true" /> Restart
                 </button>
@@ -277,7 +277,7 @@ export function DockerView({
                   type="button"
                   onClick={() => void handleViewLogs(c.name)}
                   disabled={isBusy}
-                  className="ml-auto inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-sky-700 dark:text-sky-300 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+                  className="ml-auto inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-sky-700 dark:text-sky-300 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
                 >
                   <FluentSymbolFile className="h-3 w-3" aria-hidden="true" /> Logs
                 </button>
