@@ -82,6 +82,16 @@ CREATE TABLE IF NOT EXISTS revoked_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_revoked_sessions_exp
 ON revoked_sessions (expires_at);
+
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    token_prefix TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    scope TEXT NOT NULL DEFAULT 'summary:read',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    last_used_at TEXT
+);
 """
 
 DEFAULT_COMMANDS = [
@@ -208,6 +218,22 @@ async def init_db() -> None:
                 await db.execute("UPDATE hosts SET has_docker = 1")
 
             await db.execute("PRAGMA user_version = 2")
+
+        if user_version < 3:
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS api_tokens (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    token_prefix TEXT NOT NULL,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    scope TEXT NOT NULL DEFAULT 'summary:read',
+                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                    last_used_at TEXT
+                )
+                """
+            )
+            await db.execute("PRAGMA user_version = 3")
 
         cursor = await db.execute("SELECT COUNT(*) FROM quick_commands")
         row = await cursor.fetchone()

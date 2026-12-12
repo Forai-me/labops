@@ -22,8 +22,10 @@ from app.routers import (
     gpio,
     hosts,
     proxmox,
+    summary,
     system_ops,
     terminal,
+    tokens,
 )
 from app.ssh_service import ssh_pool
 
@@ -91,6 +93,8 @@ app.include_router(files.router)
 app.include_router(gpio.router)
 app.include_router(system_ops.router)
 app.include_router(audit.router)
+app.include_router(tokens.router)
+app.include_router(summary.router)
 app.include_router(terminal.router)
 
 

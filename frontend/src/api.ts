@@ -1,4 +1,6 @@
 import type {
+  ApiToken,
+  ApiTokenCreated,
   AuditEntry,
   AuthUser,
   ComposeAction,
@@ -409,3 +411,15 @@ export const apiRefreshAptUpdates = (hostId: number) =>
 
 export const apiListAuditLogs = (limit = 100, signal?: AbortSignal) =>
   request<AuditEntry[]>(`/api/audit?limit=${limit}`, { signal });
+
+export const apiListTokens = (signal?: AbortSignal) =>
+  request<ApiToken[]>("/api/tokens", { signal });
+
+export const apiCreateToken = (name: string) =>
+  request<ApiTokenCreated>("/api/tokens", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+
+export const apiRevokeToken = (id: number) =>
+  request<{ ok: boolean; id: number }>(`/api/tokens/${id}`, { method: "DELETE" });
