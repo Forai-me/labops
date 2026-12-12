@@ -182,10 +182,11 @@ export function SecurityTab() {
   const origin =
     typeof window !== "undefined" ? window.location.origin : "https://labops.example.com";
   const homepageSnippet = `- LabOps:
+    icon: ${origin}/logo-transparent.png
     href: ${origin}
     widget:
       type: customapi
-      url: ${origin}/api/summary
+      url: ${origin}/api/summary # or http://127.0.0.1:8000/api/summary if behind self-signed TLS
       headers:
         Authorization: Bearer ${createdToken?.token ?? "<YOUR_LABOPS_TOKEN>"}
       mappings:
