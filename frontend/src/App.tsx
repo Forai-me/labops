@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { FluentCancel, FluentDebugDisconnect } from "@react-symbols/icons/fluent";
 import { apiListCommands, apiListHosts, apiLogout, apiMe, setUnauthorizedHandler } from "./api";
 import { DashboardView } from "./components/DashboardView";
-import { DockerView } from "./components/DockerView";
-import { FilesView } from "./components/FilesView";
-import { GpioView } from "./components/GpioView";
 import {
   DockerIcon,
   FilesIcon,
@@ -18,11 +15,37 @@ import {
   type LabIconProps,
 } from "./components/LabIcons";
 import { LoginView } from "./components/LoginView";
-import { SettingsView, type SettingsSubTab } from "./components/SettingsView";
-import { SystemView } from "./components/SystemView";
-import { TerminalView, type TerminalOpenRequest } from "./components/TerminalView";
+import type { SettingsSubTab } from "./components/settings/shared";
+import type { TerminalOpenRequest } from "./components/TerminalView";
 import { useSelectedHost } from "./hooks/useSelectedHost";
 import type { AuthUser, Host, QuickCommand } from "./types";
+
+const DockerView = lazy(() =>
+  import("./components/DockerView").then((m) => ({ default: m.DockerView }))
+);
+const FilesView = lazy(() =>
+  import("./components/FilesView").then((m) => ({ default: m.FilesView }))
+);
+const GpioView = lazy(() =>
+  import("./components/GpioView").then((m) => ({ default: m.GpioView }))
+);
+const SettingsView = lazy(() =>
+  import("./components/SettingsView").then((m) => ({ default: m.SettingsView }))
+);
+const SystemView = lazy(() =>
+  import("./components/SystemView").then((m) => ({ default: m.SystemView }))
+);
+const TerminalView = lazy(() =>
+  import("./components/TerminalView").then((m) => ({ default: m.TerminalView }))
+);
+
+function TabFallback() {
+  return (
+    <div className="flex flex-1 items-center justify-center py-12 text-xs text-slate-500 dark:text-slate-400">
+      Loading view...
+    </div>
+  );
+}
 
 type TabKey = "dashboard" | "files" | "docker" | "terminal" | "gpio" | "system" | "settings";
 
@@ -312,58 +335,70 @@ export default function App() {
         )}
         {visitedTabs.files && (
           <div className={activeTab === "files" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
-            <FilesView
-              hosts={hosts}
-              selectedHostId={selectedHostId}
-              onSelectHostId={setSelectedHostId}
-              onOpenTerminal={handleOpenTerminal}
-            />
+            <Suspense fallback={<TabFallback />}>
+              <FilesView
+                hosts={hosts}
+                selectedHostId={selectedHostId}
+                onSelectHostId={setSelectedHostId}
+                onOpenTerminal={handleOpenTerminal}
+              />
+            </Suspense>
           </div>
         )}
         {activeTab === "docker" && (
-          <DockerView
-            hosts={hosts}
-            selectedHostId={selectedHostId}
-            onSelectHostId={setSelectedHostId}
-            onGoToSettings={goToSettingsHosts}
-          />
+          <Suspense fallback={<TabFallback />}>
+            <DockerView
+              hosts={hosts}
+              selectedHostId={selectedHostId}
+              onSelectHostId={setSelectedHostId}
+              onGoToSettings={goToSettingsHosts}
+            />
+          </Suspense>
         )}
         {visitedTabs.terminal && (
           <div className={activeTab === "terminal" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
-            <TerminalView
-              hosts={hosts}
-              commands={commands}
-              selectedHostId={selectedHostId}
-              onSelectHostId={setSelectedHostId}
-              isVisible={activeTab === "terminal"}
-              openRequest={terminalRequest}
-              onConsumeOpenRequest={handleConsumeOpenRequest}
-              mobileHeaderSlot={mobileHeaderSlot}
-            />
+            <Suspense fallback={<TabFallback />}>
+              <TerminalView
+                hosts={hosts}
+                commands={commands}
+                selectedHostId={selectedHostId}
+                onSelectHostId={setSelectedHostId}
+                isVisible={activeTab === "terminal"}
+                openRequest={terminalRequest}
+                onConsumeOpenRequest={handleConsumeOpenRequest}
+                mobileHeaderSlot={mobileHeaderSlot}
+              />
+            </Suspense>
           </div>
         )}
         {activeTab === "gpio" && (
-          <GpioView
-            hosts={hosts}
-            selectedHostId={selectedHostId}
-            onSelectHostId={setSelectedHostId}
-            onGoToSettings={goToSettingsHosts}
-          />
+          <Suspense fallback={<TabFallback />}>
+            <GpioView
+              hosts={hosts}
+              selectedHostId={selectedHostId}
+              onSelectHostId={setSelectedHostId}
+              onGoToSettings={goToSettingsHosts}
+            />
+          </Suspense>
         )}
         {activeTab === "system" && (
-          <SystemView
-            hosts={hosts}
-            selectedHostId={selectedHostId}
-            onSelectHostId={setSelectedHostId}
-          />
+          <Suspense fallback={<TabFallback />}>
+            <SystemView
+              hosts={hosts}
+              selectedHostId={selectedHostId}
+              onSelectHostId={setSelectedHostId}
+            />
+          </Suspense>
         )}
         {activeTab === "settings" && (
-          <SettingsView
-            hosts={hosts}
-            commands={commands}
-            initialSubTab={settingsSubTab}
-            onReload={loadWorkspaceData}
-          />
+          <Suspense fallback={<TabFallback />}>
+            <SettingsView
+              hosts={hosts}
+              commands={commands}
+              initialSubTab={settingsSubTab}
+              onReload={loadWorkspaceData}
+            />
+          </Suspense>
         )}
       </main>
 

@@ -1,0 +1,78 @@
+import { Monitor, Moon, Sun } from "lucide-react";
+import { useTheme, type ThemeMode } from "../../hooks/useTheme";
+
+export function AppearanceTab() {
+  const { mode, resolvedTheme, keepTerminalDark, setMode, setKeepTerminalDark } = useTheme();
+
+  const themeChoices: Array<{ value: ThemeMode; label: string; desc: string; icon: typeof Moon }> = [
+    { value: "dark", label: "Dark", desc: "High-contrast slate dark workspace", icon: Moon },
+    { value: "light", label: "Light", desc: "Clean daylight interface", icon: Sun },
+    {
+      value: "system",
+      label: "System",
+      desc: `Follow OS preference (currently ${resolvedTheme})`,
+      icon: Monitor,
+    },
+  ];
+
+  return (
+    <section className="max-w-2xl rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-5 space-y-5 shadow-sm dark:shadow-none">
+      <div>
+        <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+          Theme & Appearance
+        </h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Choose how LabOps looks across the dashboard, code editor, icons, and terminal.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {themeChoices.map((choice) => {
+          const Icon = choice.icon;
+          const selected = mode === choice.value;
+          return (
+            <button
+              key={choice.value}
+              type="button"
+              onClick={() => setMode(choice.value)}
+              aria-pressed={selected}
+              className={`flex flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition ${
+                selected
+                  ? "border-sky-500 bg-sky-50 dark:bg-sky-950/50 ring-1 ring-sky-500"
+                  : "border-slate-300/90 dark:border-slate-800 bg-slate-200/60 dark:bg-slate-950 hover:border-slate-400 dark:hover:border-slate-700"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
+                <Icon
+                  className={`h-4 w-4 ${selected ? "text-sky-600 dark:text-sky-400" : "text-slate-500"}`}
+                  aria-hidden="true"
+                />
+                {choice.label}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">{choice.desc}</p>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="rounded-xl border border-slate-300/90 dark:border-slate-800 bg-slate-200/60 dark:bg-slate-950 p-3.5">
+        <label className="flex items-start justify-between gap-3 cursor-pointer">
+          <div>
+            <div className="text-xs font-semibold text-slate-900 dark:text-white">
+              Keep terminal dark
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              Preserve the dark xterm.js color palette even when Light theme is active.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={keepTerminalDark}
+            onChange={(e) => setKeepTerminalDark(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-slate-400 accent-sky-600"
+          />
+        </label>
+      </div>
+    </section>
+  );
+}
