@@ -1,5 +1,8 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { FluentCancel } from "@react-symbols/icons/fluent";
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface ModalProps {
   open: boolean;
@@ -10,7 +13,7 @@ interface ModalProps {
   children: ReactNode;
 }
 
-/** Shared accessible modal dialog with Escape-to-close and backdrop dismissal. */
+/** Shared accessible modal dialog with Escape-to-close, focus trap, and backdrop dismissal. */
 export function Modal({
   open,
   title,
@@ -19,6 +22,8 @@ export function Modal({
   footer,
   children,
 }: ModalProps) {
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -26,14 +31,62 @@ export function Modal({
 
   useEffect(() => {
     if (!open) return;
+
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (!panel) return;
+      const autoFocused = panel.querySelector<HTMLElement>("[autofocus]");
+      if (autoFocused) {
+        autoFocused.focus();
+      } else {
+        panel.focus();
+      }
+    });
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
+        return;
+      }
+
+      if (event.key === "Tab" && panel) {
+        const focusables = Array.from(
+          panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        ).filter((el) => el.offsetParent !== null);
+
+        if (focusables.length === 0) {
+          event.preventDefault();
+          panel.focus();
+          return;
+        }
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+
+        if (event.shiftKey) {
+          if (!active || active === first || !panel.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (!active || active === last || !panel.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
+
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("keydown", handleKeyDown);
+      if (previouslyFocused && document.contains(previouslyFocused)) {
+        previouslyFocused.focus();
+      }
+    };
   }, [open]);
 
   if (!open) return null;
@@ -42,15 +95,21 @@ export function Modal({
     <div
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 dark:bg-black/75 p-4 backdrop-blur-[2px]"
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${maxWidthClass} rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 shadow-2xl flex flex-col max-h-[85vh] overflow-hidden`}
+        className={`w-full ${maxWidthClass} rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 shadow-2xl flex flex-col max-h-[85vh] overflow-hidden outline-none`}
       >
         <div className="flex items-center justify-between gap-2 border-b border-slate-300/80 dark:border-slate-800 px-4 py-3 shrink-0">
-          <div className="text-sm font-semibold text-slate-900 dark:text-white min-w-0 truncate">
+          <div
+            id={titleId}
+            className="text-sm font-semibold text-slate-900 dark:text-white min-w-0 truncate"
+          >
             {title}
           </div>
           <button

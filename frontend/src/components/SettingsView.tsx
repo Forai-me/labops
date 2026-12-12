@@ -110,7 +110,7 @@ function copyToClipboard(text: string): Promise<boolean> {
 }
 
 const INPUT_CLS =
-  "rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none";
+  "rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60";
 
 export function SettingsView({
   hosts,
@@ -631,6 +631,7 @@ export function SettingsView({
                 className={INPUT_CLS}
               />
               <select
+                aria-label="OS family"
                 value={newHost.os_family}
                 onChange={(e) =>
                   setNewHost((p) => ({ ...p, os_family: e.target.value as OsFamily }))
@@ -817,6 +818,7 @@ export function SettingsView({
                             type="button"
                             onClick={() => openEditHost(h)}
                             title="Edit host"
+                            aria-label={`Edit host ${h.name}`}
                             className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white transition"
                           >
                             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -825,6 +827,7 @@ export function SettingsView({
                             type="button"
                             onClick={() => setDeleteHostTarget(h)}
                             title="Delete host"
+                            aria-label={`Delete host ${h.name}`}
                             className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-700 dark:text-slate-400 dark:hover:bg-rose-950 dark:hover:text-rose-400 transition"
                           >
                             <FluentTrash className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1091,6 +1094,7 @@ export function SettingsView({
                       type="button"
                       onClick={() => startEditCommand(c)}
                       title="Edit command"
+                      aria-label={`Edit command ${c.label}`}
                       className="rounded p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1099,6 +1103,7 @@ export function SettingsView({
                       type="button"
                       onClick={() => setDeleteCmdTarget(c)}
                       title="Delete command"
+                      aria-label={`Delete command ${c.label}`}
                       className="rounded p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-700 dark:text-slate-400 dark:hover:bg-rose-950 dark:hover:text-rose-400"
                     >
                       <FluentTrash className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1207,6 +1212,7 @@ export function SettingsView({
                       type="button"
                       onClick={() => startEditPath(p)}
                       title="Edit protected path"
+                      aria-label={`Edit protected path ${p.path_prefix}`}
                       className="rounded p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1215,6 +1221,7 @@ export function SettingsView({
                       type="button"
                       onClick={() => setDeletePathTarget(p)}
                       title="Remove protected path"
+                      aria-label={`Remove protected path ${p.path_prefix}`}
                       className="rounded p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-700 dark:text-slate-400 dark:hover:bg-rose-950 dark:hover:text-rose-400"
                     >
                       <FluentTrash className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1293,6 +1300,7 @@ export function SettingsView({
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <input
+              aria-label="Filter audit log"
               placeholder="Filter audit log (action, target, detail, user)..."
               value={auditSearch}
               onChange={(e) => setAuditSearch(e.target.value)}
@@ -1394,6 +1402,7 @@ export function SettingsView({
             className={INPUT_CLS}
           />
           <select
+            aria-label="Edit host OS family"
             value={editHostForm.os_family}
             onChange={(e) =>
               setEditHostForm((p) => ({ ...p, os_family: e.target.value as OsFamily }))

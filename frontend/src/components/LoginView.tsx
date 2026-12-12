@@ -58,40 +58,52 @@ export function LoginView({ onSuccess }: LoginViewProps) {
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+            <label
+              htmlFor="login-username"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+            >
               Username
             </label>
             <input
+              id="login-username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               autoComplete="username"
               required
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+            <label
+              htmlFor="login-password"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+            >
               Password
             </label>
             <input
+              id="login-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
               required
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
             />
           </div>
 
           {needs2FA && (
             <div>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-sky-700 dark:text-sky-300 mb-1.5">
-                <ShieldCheck className="h-3.5 w-3.5" />
+              <label
+                htmlFor="login-totp"
+                className="flex items-center gap-1.5 text-xs font-medium text-sky-700 dark:text-sky-300 mb-1.5"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 2FA Code (Authenticator)
               </label>
               <input
+                id="login-totp"
                 ref={totpInputRef}
                 type="text"
                 inputMode="numeric"
@@ -100,7 +112,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value)}
                 required
-                className="w-full rounded-lg border border-sky-500/70 dark:border-sky-600/60 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 font-mono text-sm text-slate-900 dark:text-white focus:border-sky-500 dark:focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-lg border border-sky-500/70 dark:border-sky-600/60 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 font-mono text-sm text-slate-900 dark:text-white focus:border-sky-500 dark:focus:border-sky-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
               />
             </div>
           )}

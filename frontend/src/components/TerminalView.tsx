@@ -702,6 +702,7 @@ export function TerminalView({
           e.stopPropagation();
           closeTab(tab.id);
         }}
+        aria-label={`Close ${tab.title} tab`}
         className="rounded p-0.5 hover:bg-black/20"
       >
         <FluentCancel className="h-3 w-3" aria-hidden="true" />
@@ -734,9 +735,10 @@ export function TerminalView({
         <div className="flex items-center justify-between md:justify-end gap-1.5 w-full md:w-auto shrink-0">
           <div className="flex items-center gap-1.5">
             <select
+              aria-label="Select host for new terminal tab"
               value={selectedHostId || hosts[0]?.id}
               onChange={(e) => onSelectHostId(Number(e.target.value))}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-2 py-1 text-xs text-slate-900 dark:text-slate-200 focus:outline-none"
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-2 py-1 text-xs text-slate-900 dark:text-slate-200 focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
             >
               {hosts.map((h) => (
                 <option key={h.id} value={h.id}>
@@ -748,6 +750,7 @@ export function TerminalView({
               type="button"
               onClick={addTab}
               title="New terminal tab"
+              aria-label="New terminal tab"
               className="inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-300/80 dark:hover:bg-slate-700 transition"
             >
               <FluentAdd className="h-3.5 w-3.5" aria-hidden="true" />
@@ -770,6 +773,8 @@ export function TerminalView({
               type="button"
               onClick={() => setShowCommands((v) => !v)}
               title="Quick commands"
+              aria-label="Toggle quick commands"
+              aria-expanded={showCommands}
               className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition ${
                 showCommands
                   ? "bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40"
@@ -867,6 +872,7 @@ export function TerminalView({
               <button
                 type="button"
                 onClick={closePopover}
+                aria-label="Close paste dialog"
                 className="rounded p-0.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 <FluentCancel className="h-3.5 w-3.5" aria-hidden="true" />
@@ -892,7 +898,8 @@ export function TerminalView({
                       }
                     }}
                     placeholder="Paste or type password / text..."
-                    className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+                    aria-label="Clean paste input"
+                    className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
                   />
                   <button
                     type="button"
@@ -902,6 +909,7 @@ export function TerminalView({
                       )
                     }
                     title={pastePopover.masked ? "Show" : "Hide"}
+                    aria-label={pastePopover.masked ? "Show text" : "Hide text"}
                     className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
                   >
                     {pastePopover.masked ? (
@@ -931,7 +939,8 @@ export function TerminalView({
                     }
                   }}
                   placeholder="Paste text here (Ctrl+V)..."
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+                  aria-label="Terminal paste input"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
                 />
               )}
 

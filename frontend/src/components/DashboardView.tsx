@@ -177,6 +177,7 @@ export function DashboardView({
                     type="button"
                     onClick={() => void refreshHost(host.id)}
                     title="Refresh host"
+                    aria-label={`Refresh ${host.name}`}
                     className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition"
                   >
                     <FluentSync

@@ -179,9 +179,10 @@ export function DockerView({
 
         <div className="flex items-center gap-2">
           <select
+            aria-label="Select Docker host"
             value={hostId}
             onChange={(e) => onSelectHostId(Number(e.target.value))}
-            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
           >
             {dockerHosts.map((h) => (
               <option key={h.id} value={h.id}>

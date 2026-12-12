@@ -809,12 +809,14 @@ export function FilesView({
             <div className="flex items-center gap-1 md:gap-0.5 shrink-0">
               {entry.is_dir ? (
                 <button
+                  type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpenTerminal(hostId, entry.path);
                   }}
                   title={`Open terminal in ${entry.path}`}
-                  className="rounded p-2 md:p-1 text-slate-500 hover:text-cyan-700 dark:hover:text-cyan-300 md:opacity-0 md:group-hover:opacity-100"
+                  aria-label={`Open terminal in ${entry.path}`}
+                  className="rounded p-2 md:p-1 text-slate-500 hover:text-cyan-700 dark:hover:text-cyan-300 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
                 >
                   <FluentTerminal className="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" />
                 </button>
@@ -823,19 +825,22 @@ export function FilesView({
                   href={`/api/files/${hostId}/download?path=${encodeURIComponent(entry.path)}`}
                   onClick={(e) => e.stopPropagation()}
                   title="Download"
-                  className="rounded p-2 md:p-1 text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 md:opacity-0 md:group-hover:opacity-100"
+                  aria-label={`Download ${entry.name}`}
+                  className="rounded p-2 md:p-1 text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
                 >
-                  <Download className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                  <Download className="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" />
                 </a>
               )}
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   void handleDelete(entry);
                 }}
                 disabled={entryRo}
                 title={entryRo ? (entry.readonly_reason ?? "Read-Only (root)") : "Delete"}
-                className="rounded p-2 md:p-1 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-slate-500 md:opacity-0 md:group-hover:opacity-100"
+                aria-label={entryRo ? `${entry.name} is read-only` : `Delete ${entry.name}`}
+                className="rounded p-2 md:p-1 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-slate-500 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
               >
                 <FluentTrash className="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" />
               </button>
@@ -874,9 +879,10 @@ export function FilesView({
         }`}
       >
         <select
+          aria-label="Select host"
           value={hostId}
           onChange={(e) => onSelectHostId(Number(e.target.value))}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-white focus:outline-none"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
         >
           {hosts.map((h) => (
             <option key={h.id} value={h.id}>
@@ -886,20 +892,24 @@ export function FilesView({
         </select>
 
         <button
+          type="button"
           onClick={() => void handleGoHome()}
           disabled={homeLoading}
           title="Go to home directory (~)"
+          aria-label="Go to home directory"
           className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800 hover:text-cyan-700 dark:hover:text-cyan-300 disabled:opacity-50"
         >
-          <Home className={`h-4 w-4 ${homeLoading ? "animate-pulse" : ""}`} />
+          <Home className={`h-4 w-4 ${homeLoading ? "animate-pulse" : ""}`} aria-hidden="true" />
         </button>
 
         <button
+          type="button"
           onClick={() => void navigateToRoot(parentDir(rootPath))}
           title={`Up to ${parentDir(rootPath)}`}
+          aria-label="Go to parent directory"
           className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
         >
-          <ArrowUp className="h-4 w-4" />
+          <ArrowUp className="h-4 w-4" aria-hidden="true" />
         </button>
 
         <form
@@ -910,16 +920,19 @@ export function FilesView({
           className="flex-1 min-w-[160px]"
         >
           <input
+            aria-label="Current directory path"
             value={pathInput}
             onChange={(e) => setPathInput(e.target.value)}
             placeholder="/path/to/directory"
-            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-200 focus:border-cyan-500 focus:outline-none"
+            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-200 focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
           />
         </form>
 
         <button
+          type="button"
           onClick={() => onOpenTerminal(hostId, selectedDirPath || rootPath)}
           title={`Open terminal in ${selectedDirPath || rootPath}`}
+          aria-label={`Open terminal in ${selectedDirPath || rootPath}`}
           className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/60 dark:border-cyan-500/30 bg-cyan-50 dark:bg-cyan-500/10 px-2.5 py-1.5 text-xs font-medium text-cyan-800 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-500/20"
         >
           <FluentTerminal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -927,8 +940,10 @@ export function FilesView({
         </button>
 
         <button
+          type="button"
           onClick={() => void handleRefreshTree()}
           title="Refresh tree"
+          aria-label="Refresh directory tree"
           className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
         >
           <FluentSync
@@ -938,19 +953,23 @@ export function FilesView({
         </button>
 
         <button
+          type="button"
           onClick={() => void handleMkdir()}
           title={`New folder in ${selectedDirPath || rootPath}`}
+          aria-label="Create new folder"
           className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
         >
           <FluentNewFolder className="h-4 w-4" aria-hidden="true" />
         </button>
 
         <button
+          type="button"
           onClick={() => uploadInputRef.current?.click()}
           title={`Upload file to ${selectedDirPath || rootPath}`}
+          aria-label="Upload file"
           className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
         >
-          <Upload className="h-4 w-4" />
+          <Upload className="h-4 w-4" aria-hidden="true" />
         </button>
         <input
           ref={uploadInputRef}
@@ -1001,9 +1020,11 @@ export function FilesView({
             </span>
             {rootPath !== "/" && (
               <button
+                type="button"
                 onClick={() => void navigateToRoot("/")}
                 className="ml-2 shrink-0 text-slate-500 hover:text-cyan-700 dark:hover:text-cyan-300"
                 title="Jump to root /"
+                aria-label="Jump to root directory"
               >
                 /
               </button>
@@ -1072,11 +1093,13 @@ export function FilesView({
                       </span>
                     )}
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         closeTab(tab);
                       }}
                       title="Close tab"
+                      aria-label={`Close ${tab.name}`}
                       className="rounded p-0.5 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white shrink-0"
                     >
                       <FluentCancel className="h-3 w-3" aria-hidden="true" />

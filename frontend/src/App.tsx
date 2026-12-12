@@ -50,6 +50,7 @@ export default function App() {
     terminal: false,
   });
   const [mobileHeaderSlot, setMobileHeaderSlot] = useState<HTMLDivElement | null>(null);
+  const mobileSheetRef = useRef<HTMLDivElement | null>(null);
 
   const resetSessionState = useCallback(() => {
     setUser(null);
@@ -76,11 +77,21 @@ export default function App() {
 
   useEffect(() => {
     if (!mobileMoreOpen) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const rafId = window.requestAnimationFrame(() => {
+      mobileSheetRef.current?.focus();
+    });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMobileMoreOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("keydown", onKeyDown);
+      if (previouslyFocused && document.contains(previouslyFocused)) {
+        previouslyFocused.focus();
+      }
+    };
   }, [mobileMoreOpen]);
 
   useEffect(() => {
@@ -194,7 +205,7 @@ export default function App() {
             </span>
           </div>
 
-          <nav className="space-y-1">
+          <nav aria-label="Main navigation" className="space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.key;
@@ -203,6 +214,7 @@ export default function App() {
                   type="button"
                   key={item.key}
                   onClick={() => navigateToTab(item.key)}
+                  aria-current={isActive ? "page" : undefined}
                   className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
                     isActive
                       ? "bg-cyan-600/15 dark:bg-cyan-500/10 text-cyan-950 dark:text-white ring-1 ring-cyan-600/35 dark:ring-cyan-400/30"
@@ -257,6 +269,7 @@ export default function App() {
           type="button"
           onClick={() => void handleLogout()}
           title="Sign out"
+          aria-label="Sign out"
           className="shrink-0 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
         >
           <FluentDebugDisconnect className="h-3.5 w-3.5" aria-hidden="true" />
@@ -357,12 +370,17 @@ export default function App() {
       {/* Mobile "More" Bottom Sheet (GPIO, System, Settings, future Proxmox) */}
       {mobileMoreOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="More tools"
           className="fixed inset-0 z-30 md:hidden flex flex-col justify-end bg-slate-950/50 dark:bg-black/65 backdrop-blur-[2px]"
           onClick={() => setMobileMoreOpen(false)}
         >
           <div
+            ref={mobileSheetRef}
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
-            className="rounded-t-3xl border-t border-slate-300 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 px-4 pt-3 shadow-2xl"
+            className="rounded-t-3xl border-t border-slate-300 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 px-4 pt-3 shadow-2xl outline-none"
             style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1.25rem)" }}
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-400/70 dark:bg-slate-700" />
@@ -406,6 +424,7 @@ export default function App() {
 
       {/* Mobile Bottom Nav (5 clean slots with Pixel rounded-corner & gesture-bar inset) */}
       <nav
+        aria-label="Mobile navigation"
         className="shrink-0 z-20 flex md:hidden items-center justify-between gap-1 border-t border-slate-300/90 dark:border-slate-800 bg-slate-100/95 dark:bg-slate-900/95 backdrop-blur px-4 pt-1.5"
         style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 0.9rem)" }}
       >
@@ -417,6 +436,7 @@ export default function App() {
               type="button"
               key={item.key}
               onClick={() => navigateToTab(item.key)}
+              aria-current={isActive ? "page" : undefined}
               className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 px-1 text-[11px] leading-tight font-medium transition ${
                 isActive
                   ? "text-cyan-800 dark:text-cyan-300 bg-cyan-500/15 dark:bg-cyan-500/10"
