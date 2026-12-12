@@ -127,6 +127,7 @@
   - Эндпоинт `GET /api/summary` с агрегированной сводкой по нодам и контейнерам (TTL-кэш 15 с) для `customapi`-виджета в `Homepage` + отдельный read-only Bearer/API-токен (SHA-256 хэш в SQLite, доступ строго к `/api/summary`, чтобы виджет не требовал 2FA-сессии).
   - Кнопка `Open UI ↗` в карточке Docker-контейнера на основе Docker labels (`homepage.href` / `labops.url`).
 - [x] **`v0.5.1` — Прозрачный логотип для `Homepage`:** добавлен `frontend/public/logo-transparent.png` (256×256 без тёмной подложки) и обновлён сниппет `services.yaml` в настройках (включая `icon` и подсказку про локальный `url` при самоподписанном TLS).
+- [x] **`v0.5.2` — Публикация Docker-образов в GHCR (`ghcr.io/forai-me/labops`):** добавлен workflow `.github/workflows/release.yml` с multi-arch сборкой (`linux/amd64` + `linux/arm64`) по тегам `v*`, оптимизирован `deploy/Dockerfile` (`--platform=$BUILDPLATFORM` для сборки фронтенда) и добавлен `image: ghcr.io/forai-me/labops:latest` в `deploy/docker-compose.yml`.
 
 ---
 

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>Статус:</strong> Public Beta (<code>v0.5.1</code>) · <strong>Лицензия:</strong> <a href="LICENSE">MIT</a>
+  <strong>Статус:</strong> Public Beta (<code>v0.5.2</code>) · <strong>Лицензия:</strong> <a href="LICENSE">MIT</a>
 </p>
 
 ---
@@ -21,19 +21,20 @@
 - **[Инструкция по установке и настройке (`docs/INSTALL.md`)](docs/INSTALL.md)**
 - **[Дорожная карта развития (`ROADMAP.md`)](ROADMAP.md)**
 
-Короткий вариант (если Docker и Caddy уже готовы):
+Короткий вариант (готовый multi-arch образ `linux/amd64` + `linux/arm64` из GHCR):
 
 ```bash
 git clone https://github.com/Forai-me/labops.git
 cd labops/deploy
 cp .env.example .env
 # Заполните ADMIN_PASSWORD_HASH и SESSION_SECRET (>= 32 символа) в deploy/.env
-docker compose up -d --build
+docker compose up -d
+# Или собрать локально из исходников: docker compose up -d --build
 ```
 
 ---
 
-## Основные возможности (v0.5.1)
+## Основные возможности (v0.5.2)
 
 - **Аутентификация и безопасность:** вход на базе Argon2, подписанные `HttpOnly`-сессии с отзывом и привязкой к версии хэша пароля, ограниченный rate limiter (включая `2FA` и реальный IP за доверенным прокси), CSRF/Origin-проверка, TOTP **2FA с локальной генерацией QR-кода** в браузере и копированием секрета в 1 клик.
 - **Профили хостов и мульти-хост изоляция:** расширяемая модель узлов (`os_family`, `has_docker`, `has_proxmox`, `has_gpio`) с автоопределением возможностей по SSH (`Probe`) и ручными переключателями в настройках; фильтрация хостов во вкладках Docker и GPIO, привязка заметок GPIO к конкретному хосту (`host_id`).
@@ -60,7 +61,7 @@ docker compose up -d --build
 - `frontend/` — React + TypeScript + Vite + Tailwind CSS + CodeMirror 6 + `xterm.js` + `@react-symbols/icons` (MIT) / `lucide-react` (ISC)
 - `deploy/` — `Dockerfile` (multi-stage с `npm ci`), `docker-compose.yml` (`cap_drop: [ALL]`, `no-new-privileges`, `HEALTHCHECK`), `Caddyfile.example`, `.env.example`
 - `docs/` — [инструкция по установке и эксплуатации](docs/INSTALL.md)
-- `.github/workflows/` — CI (`ruff`, `pytest`, `tsc`, `vite build`, `docker build`)
+- `.github/workflows/` — CI (`ruff`, `pytest`, `tsc`, `vite build`, `docker build`) и автопубликация multi-arch образов (`linux/amd64` + `linux/arm64`) в `ghcr.io/forai-me/labops` по тегам `v*`
 
 ---
 
