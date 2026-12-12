@@ -105,6 +105,17 @@
 
 ---
 
+## v0.4.1–v0.4.4 — UI Audit & Polish (светлая тема, доступность, чанки и единый акцент)
+
+> Серия микропатчей по итогам комплексного UI/UX-аудита фронтенда перед переходом к `v0.5.0`.
+
+- [x] **`v0.4.1` — Контраст и hover в светлой теме:** устранены коллизии `bg-slate-100` / `hover:bg-slate-100` поверх светлых карточек в `DashboardView`, `DockerView`, `GpioView`, `SystemView`, `SettingsView`, `FilesView` и `TerminalView`.
+- [x] **`v0.4.2` — Доступность (a11y) и клавиатурная навигация:** добавлены focus-trap, `aria-labelledby` и возврат фокуса в `Modal.tsx`, семантика диалога для мобильного bottom sheet и `aria-current="page"` в `App.tsx`, видимые `focus-visible`-кольца, `htmlFor`/`id` в `LoginView` и `GpioView`, `aria-label` на селекторах хоста и иконочных кнопках.
+- [x] **`v0.4.3` — Code-splitting и декомпозиция `SettingsView`:** ленивая загрузка вкладок через `React.lazy` + `Suspense`, выделение vendor-чанков `codemirror` и `xterm` в `vite.config.ts` (снижение стартового JS-бандла с ~1.92 МБ до ~732 КБ), разбивка монолитного `SettingsView.tsx` на 6 модулей в `components/settings/`.
+- [x] **`v0.4.4` — Единый акцент `cyan` и мобильные тач-таргеты:** унифицированы кнопки CTA, активные вкладки, фокус и уведомления с `sky` на фирменный `cyan` (при сохранении семантических цветов GPIO/Docker); увеличены тач-таргеты тулбаров `FilesView` и `TerminalView` на мобильных экранах (`min-h-[36px]`).
+
+---
+
 ## v0.5.0 — Infrastructure & Stacks (Proxmox, Compose и связка с Homepage)
 
 > Полноценное управление Linux-инфраструктурой, стеками и виртуализацией без раздувания релиза.

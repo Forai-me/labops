@@ -38,13 +38,13 @@ export function AppearanceTab() {
               aria-pressed={selected}
               className={`flex flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition ${
                 selected
-                  ? "border-sky-500 bg-sky-50 dark:bg-sky-950/50 ring-1 ring-sky-500"
+                  ? "border-cyan-500 bg-cyan-50 dark:bg-cyan-950/50 ring-1 ring-cyan-500"
                   : "border-slate-300/90 dark:border-slate-800 bg-slate-200/60 dark:bg-slate-950 hover:border-slate-400 dark:hover:border-slate-700"
               }`}
             >
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
                 <Icon
-                  className={`h-4 w-4 ${selected ? "text-sky-600 dark:text-sky-400" : "text-slate-500"}`}
+                  className={`h-4 w-4 ${selected ? "text-cyan-600 dark:text-cyan-400" : "text-slate-500"}`}
                   aria-hidden="true"
                 />
                 {choice.label}
@@ -69,7 +69,7 @@ export function AppearanceTab() {
             type="checkbox"
             checked={keepTerminalDark}
             onChange={(e) => setKeepTerminalDark(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-slate-400 accent-sky-600"
+            className="mt-0.5 h-4 w-4 rounded border-slate-400 accent-cyan-600"
           />
         </label>
       </div>

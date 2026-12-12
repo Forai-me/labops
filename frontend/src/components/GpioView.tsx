@@ -158,7 +158,7 @@ export function GpioView({
         <button
           type="button"
           onClick={onGoToSettings}
-          className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-sky-500 transition"
+          className="rounded-lg bg-cyan-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-cyan-500 transition"
         >
           Configure Hosts
         </button>
@@ -196,7 +196,7 @@ export function GpioView({
             aria-label="Select GPIO host"
             value={hostId}
             onChange={(e) => onSelectHostId(Number(e.target.value))}
-            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
           >
             {gpioHosts.map((h) => (
               <option key={h.id} value={h.id}>
@@ -250,7 +250,7 @@ export function GpioView({
                       align === "left" ? "flex-row" : "flex-row-reverse text-right"
                     } ${
                       isSelected
-                        ? "border-sky-500 bg-sky-50 dark:border-sky-400 dark:bg-sky-950/60 ring-1 ring-sky-400"
+                        ? "border-cyan-500 bg-cyan-50 dark:border-cyan-400 dark:bg-cyan-950/60 ring-1 ring-cyan-400"
                         : "border-slate-300/80 bg-slate-200/60 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950 dark:hover:border-slate-700"
                     }`}
                   >
@@ -350,7 +350,7 @@ export function GpioView({
                   value={labelInput}
                   onChange={(e) => setLabelInput(e.target.value)}
                   placeholder="e.g. Fan I2C SDA"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
                 />
               </div>
 
@@ -367,7 +367,7 @@ export function GpioView({
                   value={noteInput}
                   onChange={(e) => setNoteInput(e.target.value)}
                   placeholder="What is connected to this pin, voltage/resistor details..."
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
                 />
               </div>
 
@@ -380,7 +380,7 @@ export function GpioView({
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50 transition"
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-2 text-xs font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition"
               >
                 <FluentSave className="h-3.5 w-3.5" aria-hidden="true" />
                 {saving ? "Saving..." : "Save Pin Note"}

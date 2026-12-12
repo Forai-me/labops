@@ -137,7 +137,7 @@ export function DockerView({
         <button
           type="button"
           onClick={onGoToSettings}
-          className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-sky-500 transition"
+          className="rounded-lg bg-cyan-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-cyan-500 transition"
         >
           Open Settings → Hosts
         </button>
@@ -156,7 +156,7 @@ export function DockerView({
         <button
           type="button"
           onClick={onGoToSettings}
-          className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-sky-500 transition"
+          className="rounded-lg bg-cyan-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-cyan-500 transition"
         >
           Configure Hosts
         </button>
@@ -182,7 +182,7 @@ export function DockerView({
             aria-label="Select Docker host"
             value={hostId}
             onChange={(e) => onSelectHostId(Number(e.target.value))}
-            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
           >
             {dockerHosts.map((h) => (
               <option key={h.id} value={h.id}>
@@ -240,7 +240,7 @@ export function DockerView({
                 </p>
                 <p className="text-xs text-slate-700 dark:text-slate-300">{c.status}</p>
                 {c.ports && (
-                  <p className="font-mono text-[11px] text-sky-600 dark:text-sky-400 break-all">
+                  <p className="font-mono text-[11px] text-cyan-700 dark:text-cyan-400 break-all">
                     {c.ports}
                   </p>
                 )}
@@ -278,7 +278,7 @@ export function DockerView({
                   type="button"
                   onClick={() => void handleViewLogs(c.name)}
                   disabled={isBusy}
-                  className="ml-auto inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-sky-700 dark:text-sky-300 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+                  className="ml-auto inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-cyan-700 dark:text-cyan-300 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
                 >
                   <FluentSymbolFile className="h-3 w-3" aria-hidden="true" /> Logs
                 </button>
@@ -299,7 +299,7 @@ export function DockerView({
         title={
           logsModal ? (
             <>
-              Logs: <span className="font-mono text-sky-600 dark:text-sky-400">{logsModal.name}</span>
+              Logs: <span className="font-mono text-cyan-700 dark:text-cyan-400">{logsModal.name}</span>
             </>
           ) : null
         }
@@ -320,7 +320,7 @@ export function DockerView({
                 {confirmAction.action}
               </span>{" "}
               container{" "}
-              <span className="font-mono text-slate-900 dark:text-sky-300">
+              <span className="font-mono text-slate-900 dark:text-cyan-300">
                 {confirmAction.name}
               </span>{" "}
               on <span className="font-medium text-slate-900 dark:text-white">{activeHost?.name}</span>?

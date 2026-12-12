@@ -71,7 +71,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
               onChange={(e) => setUsername(e.target.value)}
               autoComplete="username"
               required
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
             />
           </div>
 
@@ -89,7 +89,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
               required
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
             />
           </div>
 
@@ -97,7 +97,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
             <div>
               <label
                 htmlFor="login-totp"
-                className="flex items-center gap-1.5 text-xs font-medium text-sky-700 dark:text-sky-300 mb-1.5"
+                className="flex items-center gap-1.5 text-xs font-medium text-cyan-700 dark:text-cyan-300 mb-1.5"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 2FA Code (Authenticator)
@@ -112,7 +112,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value)}
                 required
-                className="w-full rounded-lg border border-sky-500/70 dark:border-sky-600/60 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 font-mono text-sm text-slate-900 dark:text-white focus:border-sky-500 dark:focus:border-sky-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+                className="w-full rounded-lg border border-cyan-500/70 dark:border-cyan-600/60 bg-slate-50 dark:bg-slate-950 px-3 py-2.5 font-mono text-sm text-slate-900 dark:text-white focus:border-cyan-500 dark:focus:border-cyan-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
               />
             </div>
           )}
@@ -126,7 +126,7 @@ export function LoginView({ onSuccess }: LoginViewProps) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50 transition"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-cyan-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition"
           >
             <FluentLock className="h-4 w-4" aria-hidden="true" />
             {loading ? "Signing in..." : "Sign in"}

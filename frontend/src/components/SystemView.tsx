@@ -186,7 +186,7 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
             onClick={() => setSubTab("services")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
               subTab === "services"
-                ? "bg-sky-600 text-white"
+                ? "bg-cyan-600 text-white"
                 : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
             }`}
           >
@@ -198,7 +198,7 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
             onClick={() => setSubTab("cron")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
               subTab === "cron"
-                ? "bg-sky-600 text-white"
+                ? "bg-cyan-600 text-white"
                 : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
             }`}
           >
@@ -213,7 +213,7 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
               aria-label="Select host"
               value={hostId}
               onChange={(e) => onSelectHostId(Number(e.target.value))}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
             >
               {hosts.map((h) => (
                 <option key={h.id} value={h.id}>
@@ -252,7 +252,7 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
               placeholder="Filter services (e.g. caddy, docker, ssh)..."
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              className="w-full max-w-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
+              className="w-full max-w-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
             />
             {filteredServices.length > MAX_DISPLAYED_SERVICES && (
               <span className="rounded-lg border border-amber-300 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300">
@@ -337,7 +337,7 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
                       onClick={() => void handleViewLogs(s.unit)}
                       title="journalctl logs"
                       aria-label={`View logs for ${s.unit}`}
-                      className="rounded-lg bg-slate-200/80 dark:bg-slate-800 p-1.5 text-sky-700 dark:text-sky-300 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+                      className="rounded-lg bg-slate-200/80 dark:bg-slate-800 p-1.5 text-cyan-700 dark:text-cyan-300 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
                     >
                       <FluentSymbolFile className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -376,7 +376,7 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
           logsModal ? (
             <>
               journalctl:{" "}
-              <span className="font-mono text-sky-600 dark:text-sky-400">{logsModal.unit}</span>
+              <span className="font-mono text-cyan-700 dark:text-cyan-400">{logsModal.unit}</span>
             </>
           ) : null
         }
@@ -395,7 +395,7 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
                 {confirmAction.action}
               </span>{" "}
               systemd unit{" "}
-              <span className="font-mono text-slate-900 dark:text-sky-300">
+              <span className="font-mono text-slate-900 dark:text-cyan-300">
                 {confirmAction.unit}
               </span>{" "}
               on{" "}

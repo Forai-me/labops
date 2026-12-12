@@ -85,7 +85,7 @@ export function DashboardView({
         <button
           type="button"
           onClick={onGoToSettings}
-          className="mt-4 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500 transition"
+          className="mt-4 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500 transition"
         >
           Add First Host
         </button>
@@ -221,7 +221,7 @@ export function DashboardView({
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                         <div
-                          className="h-full bg-sky-500 transition-all"
+                          className="h-full bg-cyan-500 transition-all"
                           style={{ width: `${Math.min(100, memPct)}%` }}
                         />
                       </div>
@@ -252,7 +252,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => onOpenTerminal(host.id)}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-800 dark:text-white hover:bg-sky-600 hover:text-white transition"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-800 dark:text-white hover:bg-cyan-600 hover:text-white transition"
               >
                 <FluentTerminal className="h-3.5 w-3.5" aria-hidden="true" />
                 Open Terminal

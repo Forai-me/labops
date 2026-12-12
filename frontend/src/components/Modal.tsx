@@ -196,7 +196,7 @@ export function ConfirmDialog({
       ? "bg-rose-600 hover:bg-rose-500 text-white"
       : variant === "warning"
         ? "bg-amber-600 hover:bg-amber-500 text-white"
-        : "bg-sky-600 hover:bg-sky-500 text-white";
+        : "bg-cyan-600 hover:bg-cyan-500 text-white";
 
   return (
     <Modal

@@ -257,7 +257,7 @@ export function HostsTab({ hosts, onReload }: HostsTabProps) {
             <button
               type="submit"
               disabled={addingHost}
-              className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 font-medium text-white hover:bg-sky-500 disabled:opacity-50 transition"
+              className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-2 font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition"
             >
               <FluentAdd className="h-4 w-4" aria-hidden="true" />
               {addingHost ? "Adding & Probing..." : "Add Host"}
@@ -276,7 +276,7 @@ export function HostsTab({ hosts, onReload }: HostsTabProps) {
           </div>
 
           {hostNotice && (
-            <div className="rounded-xl border border-sky-300 dark:border-sky-800/60 bg-sky-50 dark:bg-sky-950/40 px-3 py-2 text-xs text-sky-800 dark:text-sky-300">
+            <div className="rounded-xl border border-cyan-300 dark:border-cyan-800/60 bg-cyan-50 dark:bg-cyan-950/40 px-3 py-2 text-xs text-cyan-800 dark:text-cyan-300">
               {hostNotice}
             </div>
           )}
@@ -502,7 +502,7 @@ export function HostsTab({ hosts, onReload }: HostsTabProps) {
             <button
               type="submit"
               disabled={savingHost}
-              className="rounded-lg bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+              className="rounded-lg bg-cyan-600 px-4 py-1.5 font-medium text-white hover:bg-cyan-500 disabled:opacity-50"
             >
               {savingHost ? "Saving..." : "Save Host"}
             </button>

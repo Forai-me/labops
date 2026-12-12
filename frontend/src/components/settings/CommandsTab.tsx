@@ -124,7 +124,7 @@ export function CommandsTab({ commands, onReload }: CommandsTabProps) {
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 font-medium text-white hover:bg-sky-500 transition"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-2 font-medium text-white hover:bg-cyan-500 transition"
               >
                 {editingCmd ? (
                   <>
@@ -165,7 +165,7 @@ export function CommandsTab({ commands, onReload }: CommandsTabProps) {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-slate-900 dark:text-white">{c.label}</span>
                     {c.host_filter && (
-                      <span className="rounded bg-sky-100 dark:bg-sky-950 px-1.5 py-0.5 font-mono text-[10px] text-sky-700 dark:text-sky-300">
+                      <span className="rounded bg-cyan-100 dark:bg-cyan-950 px-1.5 py-0.5 font-mono text-[10px] text-cyan-700 dark:text-cyan-300">
                         {c.host_filter}
                       </span>
                     )}

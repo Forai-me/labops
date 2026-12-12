@@ -59,7 +59,7 @@ export function SettingsView({
               onClick={() => setSubTab(tab.key)}
               className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition ${
                 active
-                  ? "bg-sky-600 text-white shadow-sm"
+                  ? "bg-cyan-600 text-white shadow-sm"
                   : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
               }`}
             >

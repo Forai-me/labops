@@ -131,7 +131,7 @@ export function SecurityTab() {
       </div>
 
       {tfaMessage && (
-        <div className="rounded-xl border border-sky-300 dark:border-sky-800/60 bg-sky-50 dark:bg-sky-950/40 px-3 py-2 text-xs text-sky-800 dark:text-sky-300">
+        <div className="rounded-xl border border-cyan-300 dark:border-cyan-800/60 bg-cyan-50 dark:bg-cyan-950/40 px-3 py-2 text-xs text-cyan-800 dark:text-cyan-300">
           {tfaMessage}
         </div>
       )}
@@ -145,7 +145,7 @@ export function SecurityTab() {
         <button
           type="button"
           onClick={() => void handleStart2FA()}
-          className="rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-500 transition"
+          className="rounded-lg bg-cyan-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-cyan-500 transition"
         >
           Set up TOTP 2FA
         </button>
