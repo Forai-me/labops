@@ -138,6 +138,24 @@ export interface DockerContainer {
   ports: string;
 }
 
+export type ProxmoxGuestType = "qemu" | "lxc";
+export type ProxmoxAction = "start" | "shutdown" | "stop" | "reboot";
+
+export interface ProxmoxGuest {
+  vmid: number;
+  name: string;
+  type: ProxmoxGuestType;
+  status: string;
+  cpus?: number | null;
+  cpu_pct?: number | null;
+  mem_used_mb?: number | null;
+  mem_max_mb?: number | null;
+  disk_used_gb?: number | null;
+  disk_max_gb?: number | null;
+  uptime_seconds?: number | null;
+  template: boolean;
+}
+
 export interface ValidateResponse {
   valid: boolean;
   validator: string;
