@@ -157,6 +157,22 @@ export interface SystemdService {
   description: string;
 }
 
+export interface AptPackage {
+  name: string;
+  current_version: string;
+  new_version: string;
+  arch: string;
+  security: boolean;
+}
+
+export interface SystemUpdates {
+  available: boolean;
+  manager: string;
+  packages: AptPackage[];
+  reboot_required: boolean;
+  note: string;
+}
+
 export interface AuditEntry {
   id: number;
   username: string;

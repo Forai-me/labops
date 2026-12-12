@@ -18,7 +18,14 @@ router = APIRouter(
 )
 
 _UNIT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,127}$")
+_APT_LINE_RE = re.compile(
+    r"^([^/\s]+)/(\S+)\s+(\S+)\s+(\S+)\s+\[upgradable from:\s+([^\]]+)\]"
+)
 CRITICAL_STOP_UNITS = frozenset({"ssh", "ssh.service", "sshd", "sshd.service"})
+
+_MARKER_NO_APT = "===NO_APT==="
+_MARKER_REBOOT_YES = "===REBOOT=1==="
+_MARKER_APT_LIST = "===APT_LIST==="
 
 
 class SystemdServiceOut(BaseModel):
@@ -27,6 +34,71 @@ class SystemdServiceOut(BaseModel):
     active: str
     sub: str
     description: str
+
+
+class AptPackageOut(BaseModel):
+    name: str
+    current_version: str
+    new_version: str
+    arch: str
+    security: bool = False
+
+
+class SystemUpdatesOut(BaseModel):
+    available: bool
+    manager: str = "apt"
+    packages: list[AptPackageOut]
+    reboot_required: bool = False
+    note: str = ""
+
+
+def parse_apt_upgradable(raw: str) -> list[AptPackageOut]:
+    """Parse `LC_ALL=C apt list --upgradable` output into sorted AptPackageOut items."""
+    packages: list[AptPackageOut] = []
+    for line in raw.splitlines():
+        match = _APT_LINE_RE.match(line.strip())
+        if not match:
+            continue
+        name, suite, new_ver, arch, cur_ver = match.groups()
+        packages.append(
+            AptPackageOut(
+                name=name,
+                current_version=cur_ver.strip(),
+                new_version=new_ver.strip(),
+                arch=arch.strip(),
+                security="security" in suite.lower(),
+            )
+        )
+    packages.sort(key=lambda p: (not p.security, p.name.lower()))
+    return packages
+
+
+def parse_apt_script_output(raw: str) -> SystemUpdatesOut:
+    """Parse combined marker output from the APT check SSH script."""
+    if _MARKER_NO_APT in raw:
+        return SystemUpdatesOut(
+            available=False,
+            packages=[],
+            reboot_required=False,
+            note="APT package manager is not installed on this host.",
+        )
+
+    reboot_required = _MARKER_REBOOT_YES in raw
+    apt_lines: list[str] = []
+    in_list = False
+    for line in raw.splitlines():
+        if line.strip() == _MARKER_APT_LIST:
+            in_list = True
+            continue
+        if in_list:
+            apt_lines.append(line)
+
+    packages = parse_apt_upgradable("\n".join(apt_lines))
+    return SystemUpdatesOut(
+        available=True,
+        packages=packages,
+        reboot_required=reboot_required,
+    )
 
 
 def parse_systemctl_units(raw: str) -> list[SystemdServiceOut]:
@@ -180,3 +252,78 @@ async def read_cron(host: HostConfig = Depends(get_host_or_404)) -> dict[str, st
             return {"content": stdout}
     except Exception as exc:
         raise_for_ssh_error(exc, "read cron jobs")
+
+
+_APT_CHECK_SCRIPT = (
+    "if ! command -v apt >/dev/null 2>&1; then\n"
+    f"  echo '{_MARKER_NO_APT}'\n"
+    "  exit 0\n"
+    "fi\n"
+    f"if [ -f /var/run/reboot-required ]; then echo '{_MARKER_REBOOT_YES}'; "
+    "else echo '===REBOOT=0==='; fi\n"
+    f"echo '{_MARKER_APT_LIST}'\n"
+    "LC_ALL=C apt list --upgradable 2>/dev/null || true\n"
+)
+
+
+@router.get("/{host_id}/updates", response_model=SystemUpdatesOut)
+async def list_apt_updates(
+    host: HostConfig = Depends(get_host_or_404),
+) -> SystemUpdatesOut:
+    """List upgradable APT packages and reboot-required status on the target host."""
+    try:
+        async with ssh_pool.lease(host) as conn:
+            res = await conn.run(_APT_CHECK_SCRIPT, check=False, timeout=15)
+            stdout = res.stdout if isinstance(res.stdout, str) else ""
+            return parse_apt_script_output(stdout)
+    except Exception as exc:
+        raise_for_ssh_error(exc, "check OS updates")
+
+
+@router.post("/{host_id}/updates/refresh", response_model=SystemUpdatesOut)
+async def refresh_apt_updates(
+    host: HostConfig = Depends(get_host_or_404),
+    username: str = Depends(require_auth),
+) -> SystemUpdatesOut:
+    """Run `apt-get update` (root or passwordless sudo) and return updated package list."""
+    update_cmd = (
+        "LC_ALL=C apt-get update"
+        if host.username == "root"
+        else "LC_ALL=C sudo -n apt-get update"
+    )
+    try:
+        async with ssh_pool.lease(host) as conn:
+            upd = await conn.run(f"{update_cmd} 2>&1", check=False, timeout=60)
+            upd_out = upd.stdout if isinstance(upd.stdout, str) else ""
+            upd_err = upd.stderr if isinstance(upd.stderr, str) else ""
+            if upd.exit_status != 0:
+                combined = (upd_err or upd_out).strip()
+                lower = combined.lower()
+                if any(
+                    needle in lower
+                    for needle in (
+                        "a password is required",
+                        "permission denied",
+                        "are you root",
+                        "not permitted",
+                    )
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=(
+                            "Passwordless sudo is not configured for apt-get update. "
+                            "Use 'Run Upgrade in Terminal' to enter your sudo password."
+                        ),
+                    )
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=combined or "apt-get update failed",
+                )
+
+            check_res = await conn.run(_APT_CHECK_SCRIPT, check=False, timeout=15)
+            stdout = check_res.stdout if isinstance(check_res.stdout, str) else ""
+    except Exception as exc:
+        raise_for_ssh_error(exc, "refresh APT cache")
+
+    await record_audit(username, "system.apt_refresh", host.name)
+    return parse_apt_script_output(stdout)

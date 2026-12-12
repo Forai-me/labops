@@ -168,10 +168,16 @@ export default function App() {
   }, [navigateToTab]);
 
   const handleOpenTerminal = useCallback(
-    (hostId: number, cwd?: string) => {
+    (hostId: number, cwd?: string, initialCommand?: string, titleSuffix?: string) => {
       terminalSeqRef.current += 1;
       setSelectedHostId(hostId);
-      setTerminalRequest({ hostId, cwd, seq: terminalSeqRef.current });
+      setTerminalRequest({
+        hostId,
+        cwd,
+        initialCommand,
+        titleSuffix,
+        seq: terminalSeqRef.current,
+      });
       setVisitedTabs((prev) => (prev.terminal ? prev : { ...prev, terminal: true }));
       setMobileMoreOpen(false);
       setActiveTab("terminal");
@@ -387,6 +393,7 @@ export default function App() {
               hosts={hosts}
               selectedHostId={selectedHostId}
               onSelectHostId={setSelectedHostId}
+              onOpenTerminal={handleOpenTerminal}
             />
           </Suspense>
         )}
