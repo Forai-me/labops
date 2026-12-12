@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>Статус:</strong> Public Beta (<code>v0.4.4</code>) · <strong>Лицензия:</strong> <a href="LICENSE">MIT</a>
+  <strong>Статус:</strong> Public Beta (<code>v0.5.0</code>) · <strong>Лицензия:</strong> <a href="LICENSE">MIT</a>
 </p>
 
 ---
@@ -33,7 +33,7 @@ docker compose up -d --build
 
 ---
 
-## Основные возможности (v0.4.x)
+## Основные возможности (v0.5.0)
 
 - **Аутентификация и безопасность:** вход на базе Argon2, подписанные `HttpOnly`-сессии с отзывом и привязкой к версии хэша пароля, ограниченный rate limiter (включая `2FA` и реальный IP за доверенным прокси), CSRF/Origin-проверка, TOTP **2FA с локальной генерацией QR-кода** в браузере и копированием секрета в 1 клик.
 - **Профили хостов и мульти-хост изоляция:** расширяемая модель узлов (`os_family`, `has_docker`, `has_proxmox`, `has_gpio`) с автоопределением возможностей по SSH (`Probe`) и ручными переключателями в настройках; фильтрация хостов во вкладках Docker и GPIO, привязка заметок GPIO к конкретному хосту (`host_id`).
@@ -46,8 +46,11 @@ docker compose up -d --build
   - Честная модель прав `Read-Only (root)` без обхода через `sudo`, настраиваемые защищённые пути, потоковая загрузка/скачивание, атомарная запись с сохранением прав, автобэкапы в SQLite (WAL) с откатом в 1 клик, валидация YAML / JSON / `Caddyfile`.
 - **Веб-терминал:** мультивкладочный `xterm.js` поверх WebSocket SSH/PTY с разделением бинарных PTY-фреймов и JSON-управления (`resize` с лимитами, `ping`/`pong` и idle-таймаутом), keep-alive при переключении разделов, удобный Copy/Paste, **«Clean Paste»** без bracketed-paste для паролей `sudo`, фильтрация быстрых команд по `host_filter`, режим вставки без немедленного Enter и мобильная панель спецклавиш с кнопкой **Output**.
 - **Raspberry Pi / SBC GPIO:** визуальная схема 40-пинового разъёма, сохраняемые per-host заметки и безопасное read-only чтение состояний через `pinctrl`.
-- **Docker, Systemd и защита от ошибок:** подтверждения на `stop`/`restart` контейнеров/сервисов и удаление записей, независимое состояние занятости по каждому элементу, `journalctl`-логи в едином модальном окне с автоскроллом и закрытием по `Esc`, просмотр `cron`.
-- **Настройки, темы оформления и мобильный UX:** структурированные разделы настроек (*Hosts*, *Security & 2FA*, *Quick Commands*, *Protected Paths*, *Appearance*, *Audit Log* с авто-ротацией), переключение тем **Dark / Light / System** (включая опцию «Keep terminal dark») и адаптированная мобильная нижняя навигация (`Nodes`, `Files`, `Docker`, `Terminal`, `More`).
+- **Docker, Compose-стеки и `Open UI ↗`:** управление контейнерами с подтверждениями и логами, обнаружение Docker Compose-стеков с переходом к редактированию `docker-compose.yml` прямо в редакторе LabOps, потоковый `docker compose pull && up -d` и ссылки `Open UI ↗` на карточках контейнеров из labels `labops.url` / `homepage.href`.
+- **Панель Proxmox VE (VM и LXC):** просмотр QEMU-ВМ и LXC-контейнеров по SSH (`pvesh` JSON + fallback `qm`/`pct`), метрики CPU/RAM/Disk/Uptime и безопасное управление `Start` / `Shutdown` / `Reboot` / `Force Stop` с подтверждениями.
+- **Systemd, Cron и обновления ОС (`apt`):** управление сервисами, `journalctl`-логи в едином модальном окне, просмотр `cron`, проверка доступных обновлений `apt` (с выделением `security` и флагом `reboot-required`) и запуск интерактивного `apt upgrade` в новой вкладке терминала.
+- **Интеграция с `Homepage`:** агрегированный эндпоинт `GET /api/summary` (15-секундный TTL-кэш) под отдельным read-only Bearer API-токеном (SHA-256 хэш в SQLite, скоуп строго `summary:read`) и готовый YAML-сниппет в настройках.
+- **Настройки, темы оформления и мобильный UX:** модульные разделы настроек (*Hosts*, *Security & 2FA + API Tokens*, *Quick Commands*, *Protected Paths*, *Appearance*, *Audit Log* с авто-ротацией), переключение тем **Dark / Light / System** (включая «Keep terminal dark»), ленивая загрузка вкладок и мобильная нижняя навигация (`Nodes`, `Files`, `Docker`, `Terminal`, `More`).
 
 ---
 
