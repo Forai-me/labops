@@ -68,6 +68,8 @@ function matchesHostFilter(filter: string, hostName?: string): boolean {
 export interface TerminalOpenRequest {
   hostId: number;
   cwd?: string;
+  initialCommand?: string;
+  titleSuffix?: string;
   seq: number;
 }
 
@@ -75,6 +77,7 @@ interface TerminalTab {
   id: string;
   hostId: number;
   cwd?: string;
+  initialCommand?: string;
   title: string;
 }
 
@@ -275,6 +278,7 @@ function extractLastCommandOutput(term: XTerm): {
 function TerminalSession({
   hostId,
   cwd,
+  initialCommand,
   active,
   isVisible,
   useLightPalette,
@@ -284,6 +288,7 @@ function TerminalSession({
 }: {
   hostId: number;
   cwd?: string;
+  initialCommand?: string;
   active: boolean;
   isVisible: boolean;
   useLightPalette: boolean;
@@ -298,6 +303,7 @@ function TerminalSession({
   const encoderRef = useRef<TextEncoder>(new TextEncoder());
   const onRequestPasteRef = useRef(onRequestPaste);
   const useLightPaletteRef = useRef(useLightPalette);
+  const initialCommandRef = useRef(initialCommand);
 
   useEffect(() => {
     onRequestPasteRef.current = onRequestPaste;
@@ -384,13 +390,39 @@ function TerminalSession({
       }
     }, WS_PING_INTERVAL_MS);
 
+    let initialCmdSent = false;
+    let initialCmdTimer: number | null = null;
+
+    const sendInitialCommandNow = () => {
+      if (initialCmdSent) return;
+      const cmd = initialCommandRef.current;
+      if (!cmd) return;
+      if (ws.readyState === WebSocket.OPEN) {
+        initialCmdSent = true;
+        if (initialCmdTimer !== null) {
+          window.clearTimeout(initialCmdTimer);
+          initialCmdTimer = null;
+        }
+        ws.send(encoderRef.current.encode(cmd));
+      }
+    };
+
     ws.onopen = () => {
       sendResize();
+      if (initialCommandRef.current && !initialCmdSent) {
+        initialCmdTimer = window.setTimeout(sendInitialCommandNow, 1200);
+      }
     };
 
     ws.onmessage = (event) => {
       if (event.data instanceof ArrayBuffer) {
         term.write(new Uint8Array(event.data));
+        if (initialCommandRef.current && !initialCmdSent) {
+          if (initialCmdTimer !== null) {
+            window.clearTimeout(initialCmdTimer);
+          }
+          initialCmdTimer = window.setTimeout(sendInitialCommandNow, 150);
+        }
       } else if (typeof event.data === "string") {
         try {
           const ctrl = JSON.parse(event.data) as { type?: string; detail?: string };
@@ -422,6 +454,9 @@ function TerminalSession({
     observer.observe(el);
 
     return () => {
+      if (initialCmdTimer !== null) {
+        window.clearTimeout(initialCmdTimer);
+      }
       window.clearInterval(pingInterval);
       observer.disconnect();
       dataDisposable.dispose();
@@ -611,7 +646,10 @@ export function TerminalView({
         id,
         hostId: target.id,
         cwd: openRequest.cwd,
-        title: formatTabTitle(target.name, openRequest.cwd),
+        initialCommand: openRequest.initialCommand,
+        title: openRequest.titleSuffix
+          ? `${target.name} · ${openRequest.titleSuffix}`
+          : formatTabTitle(target.name, openRequest.cwd),
       },
     ]);
     setActiveTabId(id);
@@ -851,6 +889,7 @@ export function TerminalView({
               key={tab.id}
               hostId={tab.hostId}
               cwd={tab.cwd}
+              initialCommand={tab.initialCommand}
               active={tab.id === activeTabId}
               isVisible={isVisible}
               useLightPalette={useLightTerminal}

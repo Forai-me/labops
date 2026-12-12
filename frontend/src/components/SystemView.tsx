@@ -5,29 +5,43 @@ import {
   FluentStop,
   FluentSymbolFile,
   FluentSync,
+  FluentTerminal,
 } from "@react-symbols/icons/fluent";
-import { CalendarClock, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, CalendarClock, PackageCheck, ShieldAlert, SlidersHorizontal } from "lucide-react";
 import {
+  apiListAptUpdates,
   apiListServices,
   apiReadCron,
+  apiRefreshAptUpdates,
   apiServiceAction,
   apiServiceLogs,
   isAbortError,
 } from "../api";
-import type { Host, SystemdService } from "../types";
+import type { Host, SystemdService, SystemUpdates } from "../types";
 import { ConfirmDialog, LogViewerModal } from "./Modal";
 
 interface SystemViewProps {
   hosts: Host[];
   selectedHostId: number;
   onSelectHostId: (hostId: number) => void;
+  onOpenTerminal: (
+    hostId: number,
+    cwd?: string,
+    initialCommand?: string,
+    titleSuffix?: string
+  ) => void;
 }
 
-type SubTab = "services" | "cron";
+type SubTab = "services" | "cron" | "updates";
 
 const MAX_DISPLAYED_SERVICES = 80;
 
-export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemViewProps) {
+export function SystemView({
+  hosts,
+  selectedHostId,
+  onSelectHostId,
+  onOpenTerminal,
+}: SystemViewProps) {
   const [subTab, setSubTab] = useState<SubTab>("services");
   const hostId = selectedHostId;
   const activeHost = hosts.find((h) => h.id === hostId) ?? null;
@@ -47,8 +61,15 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
   const [loadingCron, setLoadingCron] = useState(false);
   const [cronError, setCronError] = useState<string | null>(null);
 
+  const [updates, setUpdates] = useState<SystemUpdates | null>(null);
+  const [updatesFilter, setUpdatesFilter] = useState("");
+  const [loadingUpdates, setLoadingUpdates] = useState(false);
+  const [refreshingCache, setRefreshingCache] = useState(false);
+  const [updatesError, setUpdatesError] = useState<string | null>(null);
+
   const servicesAbortRef = useRef<AbortController | null>(null);
   const cronAbortRef = useRef<AbortController | null>(null);
+  const updatesAbortRef = useRef<AbortController | null>(null);
   const logsAbortRef = useRef<AbortController | null>(null);
 
   const markBusy = useCallback((unit: string, busy: boolean) => {
@@ -68,6 +89,8 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
     setServiceError(null);
     setCronText("");
     setCronError(null);
+    setUpdates(null);
+    setUpdatesError(null);
     setLogsModal(null);
     setConfirmAction(null);
     logsAbortRef.current?.abort();
@@ -127,15 +150,69 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
     }
   }, [hostId]);
 
+  const loadUpdates = useCallback(async () => {
+    updatesAbortRef.current?.abort();
+    if (!hostId) {
+      setUpdates(null);
+      setUpdatesError(null);
+      setLoadingUpdates(false);
+      return;
+    }
+    const controller = new AbortController();
+    updatesAbortRef.current = controller;
+    setLoadingUpdates(true);
+    setUpdatesError(null);
+    try {
+      const res = await apiListAptUpdates(hostId, controller.signal);
+      if (controller.signal.aborted) return;
+      setUpdates(res);
+    } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) return;
+      setUpdates(null);
+      setUpdatesError(err instanceof Error ? err.message : "Failed to check OS updates");
+    } finally {
+      if (updatesAbortRef.current === controller) {
+        setLoadingUpdates(false);
+      }
+    }
+  }, [hostId]);
+
+  async function handleRefreshAptCache() {
+    if (!hostId) return;
+    setRefreshingCache(true);
+    setUpdatesError(null);
+    try {
+      const res = await apiRefreshAptUpdates(hostId);
+      setUpdates(res);
+    } catch (err) {
+      if (!isAbortError(err)) {
+        setUpdatesError(err instanceof Error ? err.message : "Failed to refresh APT cache");
+      }
+    } finally {
+      setRefreshingCache(false);
+    }
+  }
+
+  function handleRunUpgradeInTerminal() {
+    if (!activeHost) return;
+    const cmd =
+      activeHost.username === "root"
+        ? "apt update && apt upgrade\r"
+        : "sudo apt update && sudo apt upgrade\r";
+    onOpenTerminal(activeHost.id, undefined, cmd, "apt upgrade");
+  }
+
   useEffect(() => {
     if (subTab === "services") void loadServices();
     if (subTab === "cron") void loadCron();
+    if (subTab === "updates") void loadUpdates();
     return () => {
       servicesAbortRef.current?.abort();
       cronAbortRef.current?.abort();
+      updatesAbortRef.current?.abort();
       logsAbortRef.current?.abort();
     };
-  }, [subTab, loadServices, loadCron]);
+  }, [subTab, loadServices, loadCron, loadUpdates]);
 
   async function executeServiceAction(unit: string, action: "start" | "stop" | "restart") {
     markBusy(unit, true);
@@ -205,6 +282,18 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
             Cron
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("updates")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              subTab === "updates"
+                ? "bg-cyan-600 text-white"
+                : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            Updates
+          </button>
         </div>
 
         {hosts.length > 0 && (
@@ -223,12 +312,20 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
             </select>
             <button
               type="button"
-              onClick={() => void (subTab === "services" ? loadServices() : loadCron())}
+              onClick={() =>
+                void (
+                  subTab === "services"
+                    ? loadServices()
+                    : subTab === "cron"
+                      ? loadCron()
+                      : loadUpdates()
+                )
+              }
               className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-800 transition"
             >
               <FluentSync
                 className={`h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400 ${
-                  loadingServices || loadingCron ? "animate-spin" : ""
+                  loadingServices || loadingCron || loadingUpdates ? "animate-spin" : ""
                 }`}
                 aria-hidden="true"
               />
@@ -366,6 +463,139 @@ export function SystemView({ hosts, selectedHostId, onSelectHostId }: SystemView
             <pre className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-4 font-mono text-xs text-slate-800 dark:text-slate-200 overflow-x-auto whitespace-pre-wrap">
               {loadingCron ? "Loading cron jobs..." : cronText || "(no cron entries)"}
             </pre>
+          )}
+        </div>
+      )}
+
+      {subTab === "updates" && hosts.length === 0 && (
+        <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          Add a host in Settings first to check OS package updates.
+        </div>
+      )}
+
+      {subTab === "updates" && hosts.length > 0 && (
+        <div className="space-y-3">
+          {updates?.reboot_required && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                System reboot required on <span className="font-semibold">{activeHost?.name}</span>{" "}
+                (<code className="font-mono">/var/run/reboot-required</code> is present).
+              </span>
+            </div>
+          )}
+
+          {updatesError && (
+            <div className="rounded-xl border border-rose-300 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+              {updatesError}
+            </div>
+          )}
+
+          {updates && !updates.available ? (
+            <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              {updates.note || "APT is not available on this host."}
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    aria-label="Filter upgradable packages"
+                    placeholder="Filter packages..."
+                    value={updatesFilter}
+                    onChange={(e) => setUpdatesFilter(e.target.value)}
+                    className="w-full sm:w-64 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
+                  />
+                  {updates && (
+                    <span className="text-xs text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-900 dark:text-white">
+                        {updates.packages.length}
+                      </span>{" "}
+                      upgradable
+                      {updates.packages.some((p) => p.security) && (
+                        <>
+                          {" "}
+                          (
+                          <span className="font-semibold text-amber-700 dark:text-amber-300">
+                            {updates.packages.filter((p) => p.security).length} security
+                          </span>
+                          )
+                        </>
+                      )}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={refreshingCache || loadingUpdates}
+                    onClick={() => void handleRefreshAptCache()}
+                    title="Run apt-get update (requires root or passwordless sudo)"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-800 disabled:opacity-50 transition"
+                  >
+                    <FluentSync
+                      className={`h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400 ${refreshingCache ? "animate-spin" : ""}`}
+                      aria-hidden="true"
+                    />
+                    {refreshingCache ? "Updating cache..." : "Refresh Cache"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRunUpgradeInTerminal}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-cyan-500 transition"
+                  >
+                    <FluentTerminal className="h-3.5 w-3.5" aria-hidden="true" />
+                    Run Upgrade in Terminal
+                  </button>
+                </div>
+              </div>
+
+              {loadingUpdates && !updates ? (
+                <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Checking upgradable APT packages...
+                </div>
+              ) : updates && updates.packages.length === 0 ? (
+                <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-xs text-emerald-700 dark:text-emerald-400">
+                  All APT packages on {activeHost?.name} are up to date.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {(updates?.packages ?? [])
+                    .filter((p) =>
+                      p.name.toLowerCase().includes(updatesFilter.trim().toLowerCase())
+                    )
+                    .map((pkg) => (
+                      <div
+                        key={`${pkg.name}-${pkg.arch}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 px-3 py-2 text-xs shadow-sm dark:shadow-none"
+                      >
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                            {pkg.name}
+                          </span>
+                          <span className="rounded bg-slate-200/80 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:text-slate-400">
+                            {pkg.arch}
+                          </span>
+                          {pkg.security && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                              <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                              security
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 break-all">
+                          {pkg.current_version}{" "}
+                          <span className="text-slate-400 dark:text-slate-600">→</span>{" "}
+                          <span className="text-cyan-700 dark:text-cyan-300 font-medium">
+                            {pkg.new_version}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

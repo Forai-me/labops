@@ -20,6 +20,7 @@ import type {
   QuickCommand,
   QuickCommandInput,
   SystemdService,
+  SystemUpdates,
   TwoFactorSetup,
   ValidateResponse,
 } from "./types";
@@ -399,6 +400,12 @@ export const apiServiceLogs = (
 
 export const apiReadCron = (hostId: number, signal?: AbortSignal) =>
   request<{ content: string }>(`/api/system/${hostId}/cron`, { signal });
+
+export const apiListAptUpdates = (hostId: number, signal?: AbortSignal) =>
+  request<SystemUpdates>(`/api/system/${hostId}/updates`, { signal });
+
+export const apiRefreshAptUpdates = (hostId: number) =>
+  request<SystemUpdates>(`/api/system/${hostId}/updates/refresh`, { method: "POST" });
 
 export const apiListAuditLogs = (limit = 100, signal?: AbortSignal) =>
   request<AuditEntry[]>(`/api/audit?limit=${limit}`, { signal });
