@@ -21,6 +21,7 @@ from app.routers import (
     files,
     gpio,
     hosts,
+    proxmox,
     summary,
     system_ops,
     terminal,
@@ -87,6 +88,7 @@ app.include_router(auth.router)
 app.include_router(hosts.router)
 app.include_router(commands.router)
 app.include_router(docker_ops.router)
+app.include_router(proxmox.router)
 app.include_router(files.router)
 app.include_router(gpio.router)
 app.include_router(system_ops.router)

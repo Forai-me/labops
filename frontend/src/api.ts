@@ -14,6 +14,9 @@ import type {
   HostHealth,
   HostInput,
   ProtectedPath,
+  ProxmoxAction,
+  ProxmoxGuest,
+  ProxmoxGuestType,
   QuickCommand,
   QuickCommandInput,
   SystemdService,
@@ -304,6 +307,19 @@ export const apiContainerLogs = (
     `/api/docker/${hostId}/containers/${containerRef}/logs?tail=${tail}`,
     { signal }
   );
+
+export const apiListProxmoxGuests = (hostId: number, signal?: AbortSignal) =>
+  request<ProxmoxGuest[]>(`/api/proxmox/${hostId}/guests`, { signal });
+
+export const apiProxmoxGuestAction = (
+  hostId: number,
+  guestType: ProxmoxGuestType,
+  vmid: number,
+  action: ProxmoxAction
+) =>
+  request<{ ok: boolean }>(`/api/proxmox/${hostId}/guests/${guestType}/${vmid}/${action}`, {
+    method: "POST",
+  });
 
 export const apiListServices = (hostId: number, signal?: AbortSignal) =>
   request<SystemdService[]>(`/api/system/${hostId}/services`, { signal });
