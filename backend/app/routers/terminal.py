@@ -8,6 +8,7 @@ import shlex
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
 
 from app.auth import authenticate_websocket, is_valid_origin
+from app.config import is_trusted_proxy
 from app.db import record_audit
 from app.deps import get_host_by_id
 from app.file_service import normalize_posix_path
@@ -47,12 +48,14 @@ async def terminal_ws(
     cwd: str | None = Query(default=None),
 ) -> None:
     """Bridge browser xterm.js WebSocket with an interactive remote SSH PTY."""
+    client_host = websocket.client.host if websocket.client else None
     if not is_valid_origin(
         websocket.headers.get("origin"),
         websocket.headers.get("host"),
         websocket.headers.get("x-forwarded-host"),
         websocket.headers.get("x-forwarded-proto"),
         require_present=True,
+        trusted_proxy=is_trusted_proxy(client_host),
     ):
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return

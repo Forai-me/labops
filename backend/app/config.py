@@ -1,5 +1,7 @@
 """Application configuration loaded from environment variables."""
 
+import ipaddress
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,6 +25,11 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     rate_limit_max_attempts: int = 5
     rate_limit_window_seconds: int = 60
+    # Comma-separated IPs/CIDRs of reverse proxies allowed to set X-Forwarded-* headers.
+    # 172.16.0.0/12 covers the Docker bridge gateway seen when Caddy on the same host
+    # reaches the container through the 127.0.0.1 port binding.
+    trusted_proxies: str = "127.0.0.0/8,::1/128,172.16.0.0/12"
+    docs_enabled: bool = False
 
     @property
     def db_path(self) -> Path:
@@ -45,3 +52,34 @@ def validate_runtime_settings() -> None:
 
 
 settings = Settings()
+
+
+@lru_cache(maxsize=8)
+def _parse_trusted_networks(
+    raw: str,
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for part in raw.split(","):
+        item = part.strip()
+        if not item:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            continue
+    return tuple(networks)
+
+
+def is_trusted_proxy(host: str | None) -> bool:
+    """Return True if the direct peer address belongs to a configured trusted proxy."""
+    if not host:
+        return False
+    if host == "localhost":
+        host = "127.0.0.1"
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return any(addr in net for net in _parse_trusted_networks(settings.trusted_proxies))

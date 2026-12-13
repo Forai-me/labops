@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-LabOps is currently in **Public Beta (`v0.4.x`)**. Security fixes are applied to the latest `main` release.
+LabOps is currently in **Public Beta (`v0.5.x`)**. Security fixes are applied to the latest `main` release.
 
 ## Reporting a Vulnerability
 

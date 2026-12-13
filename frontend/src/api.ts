@@ -209,9 +209,13 @@ export const apiListBackups = (hostId: number, path: string, signal?: AbortSigna
     signal,
   });
 
-export const apiRollbackBackup = (hostId: number, backupId: number) =>
+export const apiRollbackBackup = (
+  hostId: number,
+  backupId: number,
+  confirmProtected = false
+) =>
   request<{ ok: boolean; path: string; content: string }>(
-    `/api/files/${hostId}/rollback/${backupId}`,
+    `/api/files/${hostId}/rollback/${backupId}${confirmProtected ? "?confirm_protected=true" : ""}`,
     { method: "POST" }
   );
 

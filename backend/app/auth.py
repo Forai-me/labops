@@ -7,18 +7,19 @@ import json
 import secrets
 import time
 import urllib.parse
+from datetime import UTC, datetime
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import Cookie, HTTPException, Request, WebSocket, status
 
-from app.config import settings
+from app.config import is_trusted_proxy, settings
 from app.db import get_db, utc_now_iso
 
 SESSION_COOKIE_NAME = "labops_session"
 SUMMARY_TOKEN_SCOPE = "summary:read"
 API_TOKEN_PREFIX = "lo_sum_"
-TRUSTED_PROXY_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+API_TOKEN_TOUCH_INTERVAL_SECONDS = 300
 _password_hasher = PasswordHasher()
 
 
@@ -212,6 +213,14 @@ def _normalize_host_port(netloc: str, scheme: str) -> str:
     return netloc
 
 
+def _last_header_value(raw: str | None) -> str:
+    """Return the last comma-separated value (the one added by the nearest proxy)."""
+    if not raw:
+        return ""
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    return parts[-1] if parts else ""
+
+
 def is_valid_origin(
     origin: str | None,
     host_header: str | None,
@@ -219,8 +228,9 @@ def is_valid_origin(
     forwarded_proto: str | None = None,
     *,
     require_present: bool = False,
+    trusted_proxy: bool = False,
 ) -> bool:
-    """Validate an Origin header against Host / X-Forwarded-Host."""
+    """Validate an Origin header against Host (and X-Forwarded-* from trusted proxies only)."""
     if origin is None:
         return not require_present
 
@@ -237,15 +247,15 @@ def is_valid_origin(
     if parsed.username is not None or parsed.password is not None:
         return False
 
-    if forwarded_proto:
-        proto = forwarded_proto.split(",")[0].strip().lower()
+    if trusted_proxy and forwarded_proto:
+        proto = _last_header_value(forwarded_proto).lower()
         if proto in {"http", "https"} and scheme != proto:
             return False
 
     origin_host = _normalize_host_port(parsed.netloc, scheme)
     candidates: set[str] = set()
-    if forwarded_host:
-        fh = forwarded_host.split(",")[0].strip()
+    if trusted_proxy and forwarded_host:
+        fh = _last_header_value(forwarded_host)
         if fh:
             candidates.add(_normalize_host_port(fh, scheme))
     if host_header:
@@ -257,13 +267,12 @@ def is_valid_origin(
 
 
 def get_client_ip(request: Request) -> str:
-    """Extract client IP, trusting X-Forwarded-For only when behind a loopback reverse proxy."""
+    """Extract client IP, trusting X-Forwarded-For only from configured trusted proxies."""
     direct_host = request.client.host if request.client else ""
-    if direct_host in TRUSTED_PROXY_HOSTS:
-        forwarded = request.headers.get("x-forwarded-for") or ""
-        parts = [part.strip() for part in forwarded.split(",") if part.strip()]
-        if parts:
-            return parts[-1]
+    if is_trusted_proxy(direct_host):
+        forwarded = _last_header_value(request.headers.get("x-forwarded-for"))
+        if forwarded:
+            return forwarded
     return direct_host or "unknown"
 
 
@@ -306,18 +315,30 @@ async def verify_summary_bearer_token(raw_token: str) -> str | None:
     digest = hash_api_token(cleaned)
     async with get_db() as db:
         cursor = await db.execute(
-            "SELECT id, name, scope FROM api_tokens WHERE token_hash = ?",
+            "SELECT id, name, scope, last_used_at FROM api_tokens WHERE token_hash = ?",
             (digest,),
         )
         row = await cursor.fetchone()
         if row is None or str(row["scope"]) != SUMMARY_TOKEN_SCOPE:
             return None
-        await db.execute(
-            "UPDATE api_tokens SET last_used_at = ? WHERE id = ?",
-            (utc_now_iso(), int(row["id"])),
-        )
-        await db.commit()
+        if _token_touch_due(row["last_used_at"]):
+            await db.execute(
+                "UPDATE api_tokens SET last_used_at = ? WHERE id = ?",
+                (utc_now_iso(), int(row["id"])),
+            )
+            await db.commit()
         return f"token:{row['name']}"
+
+
+def _token_touch_due(last_used_at: str | None) -> bool:
+    """Throttle `last_used_at` writes so polling widgets don't hammer SQLite."""
+    if not last_used_at:
+        return True
+    try:
+        last = datetime.strptime(last_used_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return True
+    return (datetime.now(UTC) - last).total_seconds() >= API_TOKEN_TOUCH_INTERVAL_SECONDS
 
 
 async def require_summary_auth(

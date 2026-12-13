@@ -29,15 +29,15 @@ def test_parse_docker_labels_and_ui_url_sanitization() -> None:
         "com.docker.compose.project=homelab,"
         "com.docker.compose.project.config_files=/srv/a.yml,/srv/b.yml,"
         "com.docker.compose.project.working_dir=/srv,"
-        "homepage.href=https://ops.home.lab/dashboard"
+        "homepage.href=https://labops.example/dashboard"
     )
     labels = parse_docker_labels(raw)
     assert labels["com.docker.compose.project"] == "homelab"
     assert labels["com.docker.compose.project.config_files"] == "/srv/a.yml,/srv/b.yml"
-    assert labels["homepage.href"] == "https://ops.home.lab/dashboard"
+    assert labels["homepage.href"] == "https://labops.example/dashboard"
 
-    assert sanitize_ui_url("https://ops.home.lab") == "https://ops.home.lab"
-    assert sanitize_ui_url("http://192.168.10.10:3000/app") == "http://192.168.10.10:3000/app"
+    assert sanitize_ui_url("https://labops.example") == "https://labops.example"
+    assert sanitize_ui_url("http://10.0.0.10:3000/app") == "http://10.0.0.10:3000/app"
     assert sanitize_ui_url("javascript:alert(1)") == ""
     assert sanitize_ui_url("data:text/html,<h1>hi</h1>") == ""
     assert sanitize_ui_url("/relative/path") == ""
@@ -119,7 +119,7 @@ def test_compose_endpoints_streaming_and_validation(
             "name": "docker",
             "hostname": "10.0.0.41",
             "port": 22,
-            "username": "forai",
+            "username": "user",
             "has_docker": True,
             "auto_probe": False,
         },

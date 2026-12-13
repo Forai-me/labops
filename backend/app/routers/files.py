@@ -215,9 +215,10 @@ async def rollback_backup_endpoint(
 async def download_file_endpoint(
     host: HostConfig = Depends(get_host_or_404),
     path: str = Query(...),
+    username: str = Depends(require_auth),
 ) -> StreamingResponse:
     """Download a remote file via pooled SFTP."""
-    content_disposition, stream = await open_download_stream(host, path)
+    content_disposition, stream = await open_download_stream(host, path, username)
     return StreamingResponse(
         stream,
         media_type="application/octet-stream",

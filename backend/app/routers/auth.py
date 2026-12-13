@@ -1,6 +1,7 @@
 """Authentication endpoints (login, logout, current user, and TOTP 2FA)."""
 
 import hmac
+import time
 
 import pyotp
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
@@ -9,7 +10,7 @@ from pydantic import BaseModel
 
 from app.auth import (
     SESSION_COOKIE_NAME,
-    TRUSTED_PROXY_HOSTS,
+    _last_header_value,
     create_session_token,
     get_client_ip,
     parse_session_claims,
@@ -18,7 +19,7 @@ from app.auth import (
     revoke_session,
     verify_password,
 )
-from app.config import settings
+from app.config import is_trusted_proxy, settings
 from app.db import get_db, record_audit
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -51,11 +52,41 @@ def _effective_cookie_secure(request: Request) -> bool:
     if request.url.scheme == "https":
         return True
     client_host = request.client.host if request.client else ""
-    if client_host in TRUSTED_PROXY_HOSTS:
-        fwd_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if is_trusted_proxy(client_host):
+        fwd_proto = _last_header_value(request.headers.get("x-forwarded-proto")).lower()
         if fwd_proto == "https":
             return True
     return False
+
+
+def _match_totp_step(secret: str, code: str, valid_window: int = 1) -> int | None:
+    """Return the matched 30-second TOTP counter step, or None if invalid."""
+    cleaned = code.strip()
+    if not cleaned:
+        return None
+    totp = pyotp.TOTP(secret)
+    now_step = int(time.time()) // totp.interval
+    for offset in range(-valid_window, valid_window + 1):
+        step = now_step + offset
+        if step < 0:
+            continue
+        expected = totp.at(step * totp.interval)
+        if hmac.compare_digest(expected, cleaned):
+            return step
+    return None
+
+
+async def _verify_totp_no_replay(secret: str, code: str) -> bool:
+    """Verify a TOTP code and reject replayed codes within the same or older 30s step."""
+    matched_step = _match_totp_step(secret, code, valid_window=1)
+    if matched_step is None:
+        return False
+    last_raw = await _get_setting("totp_last_step")
+    last_step = int(last_raw) if last_raw.isdigit() else -1
+    if matched_step <= last_step:
+        return False
+    await _set_setting("totp_last_step", str(matched_step))
+    return True
 
 
 async def _get_setting(key: str) -> str:
@@ -112,7 +143,7 @@ async def login(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 content={"detail": "2FA code required", "totp_required": True},
             )
-        if not pyotp.TOTP(totp_secret).verify(code, valid_window=1):
+        if not await _verify_totp_no_replay(totp_secret, code):
             rate_limiter.record_failure(client_ip)
             return JSONResponse(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -178,6 +209,11 @@ async def two_factor_setup(
     username: str = Depends(require_auth),
 ) -> TwoFactorSetupResponse:
     """Generate a new pending TOTP secret and provisioning URI."""
+    if await _get_setting("totp_enabled") == "1":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="2FA is already enabled. Disable it first before setting up a new secret.",
+        )
     secret = pyotp.random_base32()
     await _set_setting("totp_pending_secret", secret)
     uri = pyotp.TOTP(secret).provisioning_uri(
@@ -195,6 +231,11 @@ async def two_factor_enable(
     username: str = Depends(require_auth),
 ) -> dict[str, bool]:
     """Verify a TOTP code against the pending secret and enable 2FA."""
+    if await _get_setting("totp_enabled") == "1":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="2FA is already enabled. Disable it first.",
+        )
     client_ip = get_client_ip(request)
     rate_key = f"2fa:{client_ip}"
     if rate_limiter.is_limited(rate_key):
@@ -209,7 +250,7 @@ async def two_factor_enable(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Run 2FA setup first",
         )
-    if not pyotp.TOTP(pending).verify(body.code.strip(), valid_window=1):
+    if _match_totp_step(pending, body.code, valid_window=1) is None:
         rate_limiter.record_failure(rate_key)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -219,6 +260,7 @@ async def two_factor_enable(
     await _set_setting("totp_secret", pending)
     await _set_setting("totp_enabled", "1")
     await _set_setting("totp_pending_secret", "")
+    await _set_setting("totp_last_step", "")
     await record_audit(username, "auth.2fa_enable", client_ip)
     return {"enabled": True}
 
@@ -239,7 +281,7 @@ async def two_factor_disable(
         )
 
     secret = await _get_setting("totp_secret")
-    if not secret or not pyotp.TOTP(secret).verify(body.code.strip(), valid_window=1):
+    if not secret or not await _verify_totp_no_replay(secret, body.code):
         rate_limiter.record_failure(rate_key)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -248,5 +290,7 @@ async def two_factor_disable(
     rate_limiter.reset(rate_key)
     await _set_setting("totp_enabled", "0")
     await _set_setting("totp_secret", "")
+    await _set_setting("totp_pending_secret", "")
+    await _set_setting("totp_last_step", "")
     await record_audit(username, "auth.2fa_disable", client_ip)
     return {"enabled": False}

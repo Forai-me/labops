@@ -89,7 +89,8 @@ def test_csrf_and_origin_enforcement_on_mutating_routes(client: TestClient) -> N
     )
     assert null_origin.status_code == 403
 
-    forwarded_ok = bare.post(
+    # Untrusted direct client spoofing X-Forwarded-Host must be rejected (403)
+    untrusted_forwarded = bare.post(
         "/api/auth/login",
         json={"username": "admin", "password": "super-secret"},
         headers={
@@ -100,7 +101,34 @@ def test_csrf_and_origin_enforcement_on_mutating_routes(client: TestClient) -> N
             "Host": "backend:8000",
         },
     )
-    assert forwarded_ok.status_code == 200
+    assert untrusted_forwarded.status_code == 403
+
+    # Trusted proxy (e.g. Docker bridge gateway 172.18.0.1) is honored
+    from app.auth import is_valid_origin
+
+    assert is_valid_origin(
+        "https://lab.example.com",
+        "backend:8000",
+        "lab.example.com",
+        "https",
+        trusted_proxy=True,
+    ) is True
+    assert is_valid_origin(
+        "https://lab.example.com",
+        "backend:8000",
+        "lab.example.com",
+        "https",
+        trusted_proxy=False,
+    ) is False
+
+    # Security headers are applied by FastAPI and OpenAPI docs are disabled by default
+    health = bare.get("/api/health")
+    assert health.status_code == 200
+    assert health.headers.get("x-frame-options") == "DENY"
+    assert health.headers.get("x-content-type-options") == "nosniff"
+    assert "script-src 'self'" in (health.headers.get("content-security-policy") or "")
+    assert bare.get("/docs").status_code == 404
+    assert bare.get("/openapi.json").status_code == 404
 
 
 def test_session_invalidated_when_password_hash_changes(
@@ -256,7 +284,8 @@ def test_effective_cookie_secure_hybrid_proxy(monkeypatch: pytest.MonkeyPatch) -
     assert _effective_cookie_secure(_req("http", "10.0.0.50")) is False
     assert _effective_cookie_secure(_req("https", "10.0.0.50")) is True
     assert _effective_cookie_secure(_req("http", "127.0.0.1", "https")) is True
-    assert _effective_cookie_secure(_req("http", "::1", "https, http")) is True
+    assert _effective_cookie_secure(_req("http", "172.18.0.1", "https")) is True
+    assert _effective_cookie_secure(_req("http", "::1", "http, https")) is True
     # Untrusted remote client spoofing X-Forwarded-Proto is ignored
     assert _effective_cookie_secure(_req("http", "203.0.113.5", "https")) is False
 
@@ -337,6 +366,7 @@ def test_get_client_ip_and_rate_limiter_bounds() -> None:
 
     assert get_client_ip(_req("10.0.0.50", "1.2.3.4")) == "10.0.0.50"
     assert get_client_ip(_req("127.0.0.1", "10.0.0.50")) == "10.0.0.50"
+    assert get_client_ip(_req("172.18.0.1", "10.0.0.55")) == "10.0.0.55"
     assert get_client_ip(_req("::1", "9.9.9.9, 10.0.0.77")) == "10.0.0.77"
     assert get_client_ip(_req("127.0.0.1")) == "127.0.0.1"
 
@@ -346,8 +376,12 @@ def test_get_client_ip_and_rate_limiter_bounds() -> None:
     assert len(limiter._attempts) <= 5
 
 
-def test_2fa_json_login_flow_rate_limiting_and_audit(client: TestClient) -> None:
-    """2FA setup/enable/disable are audited and rate-limited; login returns totp_required JSON."""
+def test_2fa_json_login_flow_rate_limiting_and_audit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2FA blocks overwrite when enabled, prevents TOTP replay, and audits all transitions."""
+    import time
+
     import pyotp
 
     assert client.post(
@@ -369,11 +403,17 @@ def test_2fa_json_login_flow_rate_limiting_and_audit(client: TestClient) -> None
     # Clear 2FA rate limiter and enable with valid TOTP code
     from app.auth import rate_limiter
 
+    base_ts = 1_700_000_000.0
+    monkeypatch.setattr(time, "time", lambda: base_ts)
     rate_limiter._attempts.clear()
-    valid_code = pyotp.TOTP(secret).now()
+    valid_code = pyotp.TOTP(secret).at(int(base_ts))
     enabled = client.post("/api/auth/2fa/enable", json={"code": valid_code})
     assert enabled.status_code == 200
     assert enabled.json()["enabled"] is True
+
+    # Overwriting already-enabled 2FA via /setup or /enable must be blocked with 409
+    assert client.post("/api/auth/2fa/setup").status_code == 409
+    assert client.post("/api/auth/2fa/enable", json={"code": valid_code}).status_code == 409
 
     # Logout is audited
     assert client.post("/api/auth/logout").status_code == 200
@@ -393,8 +433,19 @@ def test_2fa_json_login_flow_rate_limiting_and_audit(client: TestClient) -> None
     )
     assert ok_login.status_code == 200
 
-    # Disable 2FA is also audited
-    disabled = client.post("/api/auth/2fa/disable", json={"code": valid_code})
+    # Replaying the exact same TOTP code within the same 30s window must fail with 401
+    replay_login = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "super-secret", "totp_code": valid_code},
+    )
+    assert replay_login.status_code == 401
+    assert replay_login.json()["totp_required"] is True
+
+    # Advancing by 30s produces a fresh code that disables 2FA cleanly
+    next_ts = base_ts + 30.0
+    monkeypatch.setattr(time, "time", lambda: next_ts)
+    next_code = pyotp.TOTP(secret).at(int(next_ts))
+    disabled = client.post("/api/auth/2fa/disable", json={"code": next_code})
     assert disabled.status_code == 200
     assert disabled.json()["enabled"] is False
 
