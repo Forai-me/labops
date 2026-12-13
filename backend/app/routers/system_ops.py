@@ -21,7 +21,19 @@ _UNIT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,127}$")
 _APT_LINE_RE = re.compile(
     r"^([^/\s]+)/(\S+)\s+(\S+)\s+(\S+)\s+\[upgradable from:\s+([^\]]+)\]"
 )
-CRITICAL_STOP_UNITS = frozenset({"ssh", "ssh.service", "sshd", "sshd.service"})
+CRITICAL_STOP_UNITS = frozenset(
+    {
+        "ssh",
+        "ssh.service",
+        "ssh.socket",
+        "sshd",
+        "sshd.service",
+        "sshd.socket",
+        "networking.service",
+        "systemd-networkd.service",
+        "networkmanager.service",
+    }
+)
 
 _MARKER_NO_APT = "===NO_APT==="
 _MARKER_REBOOT_YES = "===REBOOT=1==="

@@ -174,6 +174,7 @@ export function FilesView({
   const [backups, setBackups] = useState<FileBackup[]>([]);
   const [loadingBackups, setLoadingBackups] = useState(false);
   const [rollingBackId, setRollingBackId] = useState<number | null>(null);
+  const [confirmProtectedRollback, setConfirmProtectedRollback] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
 
   // Refs for cancellation & stable shortcuts
@@ -239,25 +240,6 @@ export function FilesView({
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [hasAnyDirty]);
-
-  // Close modals on Escape
-  useEffect(() => {
-    if (!diffModal && !backupsOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (diffModal && !saving) {
-          setDiffModal(null);
-          setSaveError(null);
-          setConfirmProtected(false);
-        } else if (backupsOpen) {
-          setBackupsOpen(false);
-          setBackupError(null);
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [diffModal, backupsOpen, saving]);
 
   // Cleanup all pending requests on unmount
   useEffect(() => {
@@ -522,6 +504,7 @@ export function FilesView({
   );
 
   function closeDiffModal() {
+    if (saving) return;
     setDiffModal(null);
     setSaveError(null);
     setConfirmProtected(false);
@@ -639,6 +622,7 @@ export function FilesView({
       const list = await apiListBackups(activeTab.hostId, activeTab.path, controller.signal);
       if (controller.signal.aborted) return;
       setBackups(list);
+      setConfirmProtectedRollback(false);
       setBackupsOpen(true);
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
@@ -661,7 +645,11 @@ export function FilesView({
     setRollingBackId(backupId);
     setBackupError(null);
     try {
-      const res = await apiRollbackBackup(activeTab.hostId, backupId);
+      const res = await apiRollbackBackup(
+        activeTab.hostId,
+        backupId,
+        Boolean(activeTab.protectedReason && confirmProtectedRollback)
+      );
       setTabs((prev) =>
         prev.map((tab) =>
           tab.id === activeTab.id
@@ -669,6 +657,7 @@ export function FilesView({
             : tab
         )
       );
+      setConfirmProtectedRollback(false);
       setSaveMessage("Restored from backup.");
       const list = await apiListBackups(activeTab.hostId, activeTab.path);
       setBackups(list);
@@ -1444,12 +1433,28 @@ export function FilesView({
           ) : null
         }
         onClose={() => {
+          if (rollingBackId !== null) return;
           setBackupsOpen(false);
           setBackupError(null);
+          setConfirmProtectedRollback(false);
         }}
         maxWidthClass="max-w-md"
       >
         <div className="p-3 space-y-2">
+          {activeTab?.protectedReason && backups.length > 0 && (
+            <label className="flex items-start gap-2 rounded-xl border border-amber-300 dark:border-amber-700/50 bg-amber-50 dark:bg-amber-950/40 p-2.5 text-xs text-amber-800 dark:text-amber-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={confirmProtectedRollback}
+                onChange={(e) => setConfirmProtectedRollback(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                I confirm restoring this protected path ({activeTab.protectedReason}). Current
+                content will be backed up first.
+              </span>
+            </label>
+          )}
           {backupError && (
             <div className="rounded-xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/60 px-3 py-2 text-xs text-rose-700 dark:text-rose-200">
               {backupError}
@@ -1474,7 +1479,11 @@ export function FilesView({
                 <button
                   type="button"
                   onClick={() => void handleRollback(b.id)}
-                  disabled={activeTab?.isReadOnly || rollingBackId === b.id}
+                  disabled={
+                    activeTab?.isReadOnly ||
+                    rollingBackId === b.id ||
+                    Boolean(activeTab?.protectedReason && !confirmProtectedRollback)
+                  }
                   title={
                     activeTab?.isReadOnly
                       ? (activeTab.readonlyReason ?? "Read-Only (root)")

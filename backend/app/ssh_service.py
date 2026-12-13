@@ -247,7 +247,7 @@ def _ssh_connect_kwargs(host: HostConfig, known_hosts_path: Path) -> dict[str, o
         "host": host.hostname,
         "port": host.port,
         "username": host.username,
-        "client_keys": client_keys or None,
+        "client_keys": client_keys,
         "known_hosts": str(known_hosts_path),
         "connect_timeout": 8,
         "keepalive_interval": 20,

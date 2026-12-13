@@ -186,7 +186,7 @@ export function SecurityTab() {
     href: ${origin}
     widget:
       type: customapi
-      url: ${origin}/api/summary # or http://127.0.0.1:8000/api/summary if behind self-signed TLS
+      url: ${origin}/api/summary # or http://labops:8000/api/summary on a shared Docker network
       headers:
         Authorization: Bearer ${createdToken?.token ?? "<YOUR_LABOPS_TOKEN>"}
       mappings:

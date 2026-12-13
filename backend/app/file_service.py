@@ -22,9 +22,47 @@ from app.deps import raise_for_ssh_error
 from app.ssh_service import HostConfig, ssh_pool
 
 MAX_EDITABLE_BYTES = 1_048_576  # 1 MiB
+MAX_UPLOAD_BYTES = 16 * 1024 * 1024  # 16 MiB
 BACKUP_DEPTH = 12
 UPLOAD_CHUNK_SIZE = 131_072  # 128 KiB
 DOWNLOAD_CHUNK_SIZE = 65_536  # 64 KiB
+_MAX_YAML_ALIASES = 64
+
+
+class _BoundedSafeLoader(yaml.SafeLoader):
+    """YAML SafeLoader capping alias dereferences to prevent Billion Laughs OOM."""
+
+    def __init__(self, stream: str) -> None:
+        super().__init__(stream)
+        self._alias_count = 0
+
+    def compose_node(self, parent: object, index: object) -> yaml.Node:
+        if self.check_event(yaml.AliasEvent):
+            self._alias_count += 1
+            if self._alias_count > _MAX_YAML_ALIASES:
+                raise yaml.YAMLError(
+                    f"Too many YAML aliases (limit {_MAX_YAML_ALIASES})."
+                )
+        return super().compose_node(parent, index)
+
+
+def _check_editable_content_size(content: str, action: str) -> None:
+    """Reject editor payloads larger than MAX_EDITABLE_BYTES before touching SFTP."""
+    if len(content.encode("utf-8")) > MAX_EDITABLE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"Content exceeds 1 MiB editor limit; cannot {action}.",
+        )
+
+
+def _check_regular_file_mode(file_stat: object, action: str) -> None:
+    """Reject device nodes, FIFOs, sockets, and directories where a regular file is expected."""
+    perms = getattr(file_stat, "permissions", None)
+    if perms is not None and not stat.S_ISREG(perms):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Only regular files can be {action}.",
+        )
 
 
 class ProtectedPathIn(BaseModel):
@@ -428,6 +466,7 @@ async def read_remote_file(host: HostConfig, path: str) -> FileReadResponse:
             identity = await get_remote_identity(conn, host)
             async with conn.start_sftp_client() as sftp:
                 file_stat = await sftp.stat(norm_path)
+                _check_regular_file_mode(file_stat, "opened in editor")
                 if file_stat.size and file_stat.size > MAX_EDITABLE_BYTES:
                     raise HTTPException(
                         status_code=status.HTTP_413_CONTENT_TOO_LARGE,
@@ -461,6 +500,7 @@ async def read_remote_file(host: HostConfig, path: str) -> FileReadResponse:
 
 async def preview_diff(host: HostConfig, path: str, content: str) -> DiffResponse:
     """Compare proposed content against the current remote file (enforcing 1 MiB limit)."""
+    _check_editable_content_size(content, "diff")
     norm_path = normalize_posix_path(path)
     protected_rows = await get_protected_rows()
     protected_reason = match_protected_path(norm_path, protected_rows)
@@ -503,6 +543,7 @@ async def write_remote_file(
     username: str,
 ) -> dict[str, object]:
     """Auto-backup existing remote file (if changed) and atomically write updated content."""
+    _check_editable_content_size(content, "save in editor")
     norm_path = normalize_posix_path(path)
     protected_rows = await get_protected_rows()
     direct_reason = match_protected_path(norm_path, protected_rows)
@@ -633,7 +674,7 @@ async def rollback_backup(
 
 
 async def open_download_stream(
-    host: HostConfig, path: str
+    host: HostConfig, path: str, username: str = "system"
 ) -> tuple[str, AsyncIterator[bytes]]:
     """Open a pooled SFTP download stream and return (Content-Disposition, chunk iterator)."""
     norm_path = normalize_posix_path(path)
@@ -643,10 +684,14 @@ async def open_download_stream(
     try:
         conn = await stack.enter_async_context(ssh_pool.lease(host))
         sftp = await stack.enter_async_context(conn.start_sftp_client())
+        file_stat = await sftp.stat(norm_path)
+        _check_regular_file_mode(file_stat, "downloaded")
         remote_f = await stack.enter_async_context(sftp.open(norm_path, "rb"))
     except Exception as exc:
         await stack.aclose()
         raise_for_ssh_error(exc, f"open '{norm_path}'")
+
+    await record_audit(username, "file.download", f"{host.name}:{norm_path}")
 
     async def stream() -> AsyncIterator[bytes]:
         try:
@@ -662,10 +707,17 @@ async def open_download_stream(
 
 
 async def _upload_file_chunks(file: UploadFile) -> AsyncIterator[bytes]:
+    total = 0
     while True:
         chunk = await file.read(UPLOAD_CHUNK_SIZE)
         if not chunk:
             break
+        total += len(chunk)
+        if total > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Upload exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB limit.",
+            )
         yield chunk
 
 
@@ -788,6 +840,7 @@ async def validate_config_content(
     host: HostConfig, path: str, content: str
 ) -> ValidateResponse:
     """Validate YAML, JSON, or Caddyfile syntax before saving."""
+    _check_editable_content_size(content, "validate")
     lower = posixpath.basename(path).lower()
     if lower.endswith(".json"):
         try:
@@ -798,7 +851,7 @@ async def validate_config_content(
 
     if lower.endswith(".yml") or lower.endswith(".yaml"):
         try:
-            yaml.safe_load(content)
+            yaml.load(content, Loader=_BoundedSafeLoader)
             return ValidateResponse(valid=True, validator="yaml", message="Valid YAML syntax.")
         except yaml.YAMLError as exc:
             return ValidateResponse(valid=False, validator="yaml", message=str(exc))

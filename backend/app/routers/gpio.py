@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.auth import require_auth
-from app.db import get_db, utc_now_iso
+from app.db import get_db, record_audit, utc_now_iso
 from app.deps import get_host_or_404
 from app.gpio_service import RPI5_HEADER_PINS, parse_pinctrl_output
 from app.ssh_service import HostConfig, ssh_pool
@@ -60,6 +60,7 @@ async def update_pin_note(
     pin_number: int,
     body: PinNoteUpdate,
     host: HostConfig = Depends(get_host_or_404),
+    username: str = Depends(require_auth),
 ) -> PinOut:
     """Save or update custom label and note for a physical pin (1..40) on a host."""
     if pin_number < 1 or pin_number > 40:
@@ -81,6 +82,7 @@ async def update_pin_note(
         )
         await db.commit()
 
+    await record_audit(username, "gpio.update", f"{host.name}:pin-{pin_number}", clean_label)
     pin_def = RPI5_HEADER_PINS[pin_number - 1]
     return PinOut(
         pin=pin_def.pin,

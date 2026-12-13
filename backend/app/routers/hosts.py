@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.auth import require_auth
 from app.db import get_db, record_audit, utc_now_iso
 from app.deps import get_host_or_404, raise_for_ssh_error
+from app.routers.summary import clear_summary_cache
 from app.ssh_service import (
     HostConfig,
     fetch_host_health,
@@ -143,6 +144,7 @@ async def create_host(
         assert row is not None
         created = _row_to_host_out(row)
 
+    clear_summary_cache()
     await record_audit(
         username,
         "host.create",
@@ -202,6 +204,7 @@ async def update_host(
         updated = _row_to_host_out(row)
 
     await ssh_pool.invalidate(host_id)
+    clear_summary_cache()
     await record_audit(
         username,
         "host.update",
@@ -273,6 +276,7 @@ async def delete_host(
         await db.execute("DELETE FROM hosts WHERE id = ?", (host_id,))
         await db.commit()
     await ssh_pool.invalidate(host_id)
+    clear_summary_cache()
     await record_audit(username, "host.delete", str(existing["name"]), str(existing["hostname"]))
     return {"ok": True}
 

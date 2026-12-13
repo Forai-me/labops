@@ -64,7 +64,7 @@ def test_apt_endpoints_and_sudo_fallback(
     ).json()["id"]
     user_hid = client.post(
         "/api/hosts",
-        json={"name": "core", "hostname": "10.0.0.10", "port": 22, "username": "forai"},
+        json={"name": "node-1", "hostname": "10.0.0.10", "port": 22, "username": "user"},
     ).json()["id"]
 
     apt_out = (

@@ -355,6 +355,13 @@ def test_atomic_write_backup_depth_12_and_rollback_guard(
     blocked_rb = client.post(f"/api/files/{hid}/rollback/{bid}")
     assert blocked_rb.status_code == 403
 
+    # Confirming protected rollback succeeds with 200
+    confirmed_rb = client.post(
+        f"/api/files/{hid}/rollback/{bid}", params={"confirm_protected": "true"}
+    )
+    assert confirmed_rb.status_code == 200
+    assert files_on_remote["/home/user/app.yml"] == confirmed_rb.json()["content"].encode("utf-8")
+
     # Unprotect and verify rollback restores content atomically
     assert client.delete(f"/api/files/protected-paths/{prot.json()['id']}").status_code == 200
     ok_rb = client.post(f"/api/files/{hid}/rollback/{bid}")
@@ -390,6 +397,9 @@ def test_symlink_escape_delete_and_download_stream(
     sftp.lstat = AsyncMock(
         return_value=SimpleNamespace(permissions=stat.S_IFLNK | 0o777, uid=1000, gid=1000, size=10)
     )
+    sftp.stat = AsyncMock(
+        return_value=SimpleNamespace(permissions=stat.S_IFREG | 0o644, uid=1000, gid=1000, size=13)
+    )
     sftp.remove = AsyncMock()
     sftp.rmdir = AsyncMock()
 
@@ -422,12 +432,59 @@ def test_symlink_escape_delete_and_download_stream(
     sftp.remove.assert_awaited_once_with("/home/user/sym")
     sftp.rmdir.assert_not_awaited()
 
-    # Download streams content with RFC 5987 header and does not close pooled conn
+    # Download streams content with RFC 5987 header, audits download, and keeps pooled conn open
     dl = client.get(f"/api/files/{hid}/download", params={"path": "/home/user/notes €.txt"})
     assert dl.status_code == 200
     assert dl.content == b"chunk1-chunk2"
     assert "filename*=UTF-8''notes%20%E2%82%AC.txt" in dl.headers["content-disposition"]
     conn.close.assert_not_called()
+    audits = [a["action"] for a in client.get("/api/audit").json()]
+    assert "file.download" in audits
+
+    # Non-regular file (e.g. char device /dev/zero) is rejected with 400
+    sftp.stat = AsyncMock(
+        return_value=SimpleNamespace(permissions=stat.S_IFCHR | 0o666, uid=0, gid=0, size=0)
+    )
+    dev_dl = client.get(f"/api/files/{hid}/download", params={"path": "/dev/zero"})
+    assert dev_dl.status_code == 400
+
+
+def test_incoming_content_size_and_yaml_alias_bomb_guards(client: TestClient) -> None:
+    """Oversized incoming content returns 413 and YAML alias bombs are rejected cleanly."""
+    _login(client)
+    hid = _create_host(client, username="user")
+    huge = "a" * (MAX_EDITABLE_BYTES + 1)
+
+    assert (
+        client.put(
+            f"/api/files/{hid}/write",
+            json={"path": "/home/user/huge.txt", "content": huge, "confirm_protected": False},
+        ).status_code
+        == 413
+    )
+    assert (
+        client.post(
+            f"/api/files/{hid}/diff",
+            json={"path": "/home/user/huge.txt", "content": huge},
+        ).status_code
+        == 413
+    )
+    assert (
+        client.post(
+            f"/api/files/{hid}/validate",
+            json={"path": "/home/user/huge.yml", "content": huge},
+        ).status_code
+        == 413
+    )
+
+    bomb = "a: &a [x, x]\nb:\n" + "".join("  - *a\n" for _ in range(70))
+    val = client.post(
+        f"/api/files/{hid}/validate",
+        json={"path": "/home/user/bomb.yml", "content": bomb},
+    )
+    assert val.status_code == 200
+    assert val.json()["valid"] is False
+    assert "alias" in val.json()["message"].lower()
 
 
 def test_get_home_directory_uses_sftp_realpath_and_fallback(

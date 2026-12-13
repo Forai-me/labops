@@ -25,10 +25,10 @@ def test_api_token_crud_and_scope_isolation(
     client.post(
         "/api/hosts",
         json={
-            "name": "core",
+            "name": "node-1",
             "hostname": "10.0.0.10",
             "port": 22,
-            "username": "forai",
+            "username": "user",
             "has_docker": True,
             "auto_probe": False,
         },

@@ -33,9 +33,12 @@ export function LoginView({ onSuccess }: LoginViewProps) {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Login failed";
       if (err instanceof ApiError && err.totpRequired) {
+        const firstPrompt = !needs2FA && !totpCode.trim();
         setNeeds2FA(true);
+        setError(firstPrompt ? null : msg);
+      } else {
+        setError(msg);
       }
-      setError(msg);
     } finally {
       setLoading(false);
     }

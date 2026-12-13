@@ -7,11 +7,11 @@ from pathlib import Path
 from fastapi import FastAPI, Response, status
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.datastructures import Headers
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.auth import is_valid_origin
-from app.config import settings, validate_runtime_settings
+from app.config import is_trusted_proxy, settings, validate_runtime_settings
 from app.db import init_db
 from app.routers import (
     audit,
@@ -31,9 +31,28 @@ from app.ssh_service import ssh_pool
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
+_SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
+    ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
+    (
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "font-src 'self' data:; "
+        "connect-src 'self' ws: wss:; "
+        "frame-ancestors 'none'; "
+        "object-src 'none'; "
+        "base-uri 'self'",
+    ),
+)
+
 
 class CSRFAndOriginMiddleware:
-    """Pure ASGI middleware enforcing Origin and X-LabOps-CSRF on mutating /api/* routes."""
+    """Pure ASGI middleware enforcing Origin/CSRF on mutating /api/* routes & security headers."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -42,6 +61,9 @@ class CSRFAndOriginMiddleware:
         if scope["type"] == "http":
             method = str(scope.get("method", "GET")).upper()
             path = str(scope.get("path", ""))
+            client = scope.get("client")
+            client_host = client[0] if client else None
+
             if path.startswith("/api/") and method in _MUTATING_METHODS:
                 headers = Headers(scope=scope)
                 if not is_valid_origin(
@@ -50,6 +72,7 @@ class CSRFAndOriginMiddleware:
                     headers.get("x-forwarded-host"),
                     headers.get("x-forwarded-proto"),
                     require_present=False,
+                    trusted_proxy=is_trusted_proxy(client_host),
                 ):
                     resp = JSONResponse(
                         {"detail": "Invalid request origin"},
@@ -66,6 +89,17 @@ class CSRFAndOriginMiddleware:
                     await resp(scope, receive, send)
                     return
 
+            async def send_with_security_headers(message: Message) -> None:
+                if message["type"] == "http.response.start":
+                    resp_headers = MutableHeaders(scope=message)
+                    for header_name, header_val in _SECURITY_HEADERS:
+                        if header_name not in resp_headers:
+                            resp_headers[header_name] = header_val
+                await send(message)
+
+            await self.app(scope, receive, send_with_security_headers)
+            return
+
         await self.app(scope, receive, send)
 
 
@@ -81,7 +115,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await ssh_pool.close_all()
 
 
-app = FastAPI(title=settings.app_name, version="0.5.3", lifespan=lifespan)
+app = FastAPI(
+    title=settings.app_name,
+    version="0.5.4",
+    lifespan=lifespan,
+    docs_url="/docs" if settings.docs_enabled else None,
+    redoc_url="/redoc" if settings.docs_enabled else None,
+    openapi_url="/openapi.json" if settings.docs_enabled else None,
+)
 app.add_middleware(CSRFAndOriginMiddleware)
 
 app.include_router(auth.router)
@@ -124,7 +165,7 @@ def mount_frontend(application: FastAPI, static_dir: Path) -> None:
         candidate = (static_dir / full_path).resolve()
         if candidate.is_file() and candidate.is_relative_to(static_dir.resolve()):
             return FileResponse(candidate)
-        return FileResponse(index_file)
+        return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
 
 
 mount_frontend(app, settings.static_dir)

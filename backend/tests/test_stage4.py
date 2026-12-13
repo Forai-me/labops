@@ -195,14 +195,19 @@ def test_config_validation_caddyfile_supports_docker_fallback(
     assert "docker exec -i caddy caddy validate --adapter caddyfile --config -" in seen_cmds[0]
 
 
-def test_totp_2fa_lifecycle(client: TestClient) -> None:
+def test_totp_2fa_lifecycle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify enabling, enforcing on login, and disabling TOTP 2FA."""
+    import time
+
+    base_ts = 1_700_000_000.0
+    monkeypatch.setattr(time, "time", lambda: base_ts)
+
     _login(client)
     assert client.get("/api/auth/2fa/status").json()["enabled"] is False
 
     setup = client.post("/api/auth/2fa/setup").json()
     secret = setup["secret"]
-    code = pyotp.TOTP(secret).now()
+    code = pyotp.TOTP(secret).at(int(base_ts))
 
     enable_res = client.post("/api/auth/2fa/enable", json={"code": code})
     assert enable_res.status_code == 200
@@ -219,11 +224,15 @@ def test_totp_2fa_lifecycle(client: TestClient) -> None:
         json={
             "username": "admin",
             "password": "super-secret",
-            "totp_code": pyotp.TOTP(secret).now(),
+            "totp_code": pyotp.TOTP(secret).at(int(base_ts)),
         },
     )
     assert with_code.status_code == 200
 
-    disable_res = client.post("/api/auth/2fa/disable", json={"code": pyotp.TOTP(secret).now()})
+    next_ts = base_ts + 30.0
+    monkeypatch.setattr(time, "time", lambda: next_ts)
+    disable_res = client.post(
+        "/api/auth/2fa/disable", json={"code": pyotp.TOTP(secret).at(int(next_ts))}
+    )
     assert disable_res.status_code == 200
     assert disable_res.json()["enabled"] is False
