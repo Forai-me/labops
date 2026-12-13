@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.routers.system_ops import parse_systemctl_units
+from app.routers.system_ops import parse_systemctl_timers, parse_systemctl_units
 
 
 def test_parse_systemctl_units() -> None:
@@ -84,3 +84,35 @@ def test_systemd_unit_validation_and_critical_stop_guard(
     assert "=== Root Crontab ===" in cron_script
     assert "sudo -n crontab -u root -l" in cron_script
     assert "/etc/crontab" in cron_script
+
+
+def test_parse_systemctl_timers_and_endpoint(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify systemd timer parser and GET /api/system/{host_id}/timers endpoint."""
+    raw = (
+        "Mon 2026-12-14 06:00:00 UTC  12h left  Sun 2026-12-13 06:00:00 UTC  11h ago  "
+        "apt-daily.timer  apt-daily.service\n"
+        "n/a  n/a  n/a  n/a  fstrim.timer  fstrim.service\n"
+    )
+    timers = parse_systemctl_timers(raw)
+    assert len(timers) == 2
+    assert timers[0].unit == "apt-daily.timer"
+    assert timers[0].activates == "apt-daily.service"
+    assert timers[1].unit == "fstrim.timer"
+
+    assert client.post(
+        "/api/auth/login", json={"username": "admin", "password": "super-secret"}
+    ).status_code == 200
+    hid = client.post(
+        "/api/hosts",
+        json={"name": "timer-host", "hostname": "10.0.0.12", "port": 22, "username": "user"},
+    ).json()["id"]
+    conn = MagicMock()
+    conn.is_closed.return_value = False
+    conn.run = AsyncMock(return_value=SimpleNamespace(exit_status=0, stdout=raw, stderr=""))
+    monkeypatch.setattr("app.ssh_service.open_ssh_connection", AsyncMock(return_value=conn))
+
+    res = client.get(f"/api/system/{hid}/timers")
+    assert res.status_code == 200
+    assert [t["unit"] for t in res.json()] == ["apt-daily.timer", "fstrim.timer"]

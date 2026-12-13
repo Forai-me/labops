@@ -16,6 +16,7 @@ import {
   CornerDownLeft,
   Eye,
   EyeOff,
+  RotateCw,
 } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
 import type { Host, QuickCommand } from "../types";
@@ -304,6 +305,8 @@ function TerminalSession({
   const onRequestPasteRef = useRef(onRequestPaste);
   const useLightPaletteRef = useRef(useLightPalette);
   const initialCommandRef = useRef(initialCommand);
+  const [disconnected, setDisconnected] = useState(false);
+  const [reconnectSeq, setReconnectSeq] = useState(0);
 
   useEffect(() => {
     onRequestPasteRef.current = onRequestPaste;
@@ -316,6 +319,7 @@ function TerminalSession({
     }
   }, [useLightPalette]);
 
+  // Create and dispose the xterm.js instance once per tab so scrollback survives reconnects.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -370,6 +374,44 @@ function TerminalSession({
       return true;
     });
 
+    const dataDisposable = term.onData((data) => {
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(encoderRef.current.encode(data));
+      }
+    });
+
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === 0 || el.clientHeight === 0) return;
+      fitAddon.fit();
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows })
+        );
+      }
+    });
+    observer.observe(el);
+
+    return () => {
+      observer.disconnect();
+      dataDisposable.dispose();
+      term.dispose();
+      termRef.current = null;
+      fitRef.current = null;
+    };
+  }, [hostId, cwd]);
+
+  // Connect / reconnect WebSocket session while preserving xterm.js scrollback buffer.
+  useEffect(() => {
+    const el = containerRef.current;
+    const term = termRef.current;
+    const fitAddon = fitRef.current;
+    if (!el || !term || !fitAddon) return;
+
+    setDisconnected(false);
+    if (reconnectSeq > 0) {
+      term.write("\r\n\x1b[36m[Reconnecting...]\x1b[0m\r\n");
+    }
+
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const cwdQuery = cwd ? `?cwd=${encodeURIComponent(cwd)}` : "";
     const ws = new WebSocket(`${proto}//${window.location.host}/api/ws/terminal/${hostId}${cwdQuery}`);
@@ -390,7 +432,7 @@ function TerminalSession({
       }
     }, WS_PING_INTERVAL_MS);
 
-    let initialCmdSent = false;
+    let initialCmdSent = reconnectSeq > 0;
     let initialCmdTimer: number | null = null;
 
     const sendInitialCommandNow = () => {
@@ -408,6 +450,7 @@ function TerminalSession({
     };
 
     ws.onopen = () => {
+      setDisconnected(false);
       sendResize();
       if (initialCommandRef.current && !initialCmdSent) {
         initialCmdTimer = window.setTimeout(sendInitialCommandNow, 1200);
@@ -438,35 +481,21 @@ function TerminalSession({
 
     ws.onclose = () => {
       window.clearInterval(pingInterval);
+      setDisconnected(true);
       term.write("\r\n\x1b[33m[Session closed]\x1b[0m\r\n");
     };
-
-    // Binary frames strictly carry PTY stdin so pasted JSON is never misinterpreted as control frames.
-    const dataDisposable = term.onData((data) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(encoderRef.current.encode(data));
-      }
-    });
-
-    const observer = new ResizeObserver(() => {
-      sendResize();
-    });
-    observer.observe(el);
 
     return () => {
       if (initialCmdTimer !== null) {
         window.clearTimeout(initialCmdTimer);
       }
       window.clearInterval(pingInterval);
-      observer.disconnect();
-      dataDisposable.dispose();
       ws.close();
-      term.dispose();
-      termRef.current = null;
-      fitRef.current = null;
-      wsRef.current = null;
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+      }
     };
-  }, [hostId, cwd]);
+  }, [hostId, cwd, reconnectSeq]);
 
   useEffect(() => {
     if (!active || !isVisible) return;
@@ -516,10 +545,22 @@ function TerminalSession({
   }, [active, isVisible, onRegisterSender, onRegisterActions]);
 
   return (
-    <div
-      ref={containerRef}
-      className={`h-full w-full p-1 overflow-hidden overscroll-contain ${active ? "block" : "hidden"}`}
-    />
+    <div className={`relative h-full w-full ${active ? "block" : "hidden"}`}>
+      <div ref={containerRef} className="h-full w-full p-1 overflow-hidden overscroll-contain" />
+      {disconnected && (
+        <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-slate-900/95 px-3 py-2 text-xs text-slate-200 shadow-lg backdrop-blur">
+          <span className="text-amber-300">Disconnected</span>
+          <button
+            type="button"
+            onClick={() => setReconnectSeq((n) => n + 1)}
+            className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-cyan-500 transition"
+          >
+            <RotateCw className="h-3 w-3" aria-hidden="true" />
+            Reconnect
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -620,6 +661,22 @@ export function TerminalView({
     },
     [triggerPaste]
   );
+
+  // Remove terminal tabs if their host was deleted
+  useEffect(() => {
+    const validIds = new Set(hosts.map((h) => h.id));
+    setTabs((prev) => {
+      const filtered = prev.filter((t) => validIds.has(t.hostId));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [hosts]);
+
+  // Keep activeTabId valid when tabs change
+  useEffect(() => {
+    if (activeTabId && !tabs.some((t) => t.id === activeTabId)) {
+      setActiveTabId(tabs[tabs.length - 1]?.id ?? "");
+    }
+  }, [tabs, activeTabId]);
 
   // Seed default tab if hosts arrived asynchronously after mount and no openRequest is pending
   useEffect(() => {

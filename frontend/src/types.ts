@@ -32,6 +32,21 @@ export interface HostInput {
   auto_probe?: boolean;
 }
 
+export interface HostDisk {
+  mount: string;
+  total_gb: number;
+  used_gb: number;
+  pct: number;
+}
+
+export interface ZfsPool {
+  name: string;
+  health: string;
+  size: string;
+  alloc: string;
+  cap: string;
+}
+
 export interface HostHealth {
   online: boolean;
   uptime_seconds?: number;
@@ -44,8 +59,23 @@ export interface HostHealth {
   disk_total_gb?: number;
   disk_used_gb?: number;
   disk_pct?: number;
+  disks?: HostDisk[];
+  zfs_pools?: ZfsPool[];
   temp_c?: number | null;
   error?: string;
+}
+
+export interface SshPublicKeyInfo {
+  public_key: string;
+  fingerprint: string;
+  key_path: string;
+}
+
+export interface HostTestResult {
+  ok: boolean;
+  latency_ms: number | null;
+  detail: string;
+  hint: string;
 }
 
 export interface QuickCommand {
@@ -98,6 +128,14 @@ export interface FileBackup {
   path: string;
   created_at: string;
   size: number;
+}
+
+export interface FileBookmark {
+  id: number;
+  host_id: number;
+  path: string;
+  label: string;
+  created_at: string;
 }
 
 export interface ProtectedPath {
@@ -189,6 +227,13 @@ export interface SystemdService {
   active: string;
   sub: string;
   description: string;
+}
+
+export interface SystemdTimer {
+  unit: string;
+  activates: string;
+  next_run: string;
+  last_run: string;
 }
 
 export interface AptPackage {

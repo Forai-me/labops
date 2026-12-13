@@ -1,17 +1,20 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { FluentAdd, FluentTrash } from "@react-symbols/icons/fluent";
-import { KeyRound, Pencil, Radar } from "lucide-react";
+import { Check, Copy, KeyRound, Pencil, PlugZap, Radar } from "lucide-react";
 import {
   apiCreateHost,
   apiDeleteHost,
+  apiGetSshPublicKey,
   apiProbeHost,
   apiRemoveKnownHost,
+  apiTestHostConnection,
   apiTrustHostKey,
   apiUpdateHost,
+  isAbortError,
 } from "../../api";
-import type { Host, HostInput, OsFamily } from "../../types";
+import type { Host, HostInput, HostTestResult, OsFamily, SshPublicKeyInfo } from "../../types";
 import { ConfirmDialog, Modal } from "../Modal";
-import { EMPTY_HOST_FORM, INPUT_CLS } from "./shared";
+import { copyToClipboard, EMPTY_HOST_FORM, INPUT_CLS } from "./shared";
 
 interface HostsTabProps {
   hosts: Host[];
@@ -28,6 +31,45 @@ export function HostsTab({ hosts, onReload }: HostsTabProps) {
   const [editHostForm, setEditHostForm] = useState<HostInput>(EMPTY_HOST_FORM);
   const [savingHost, setSavingHost] = useState(false);
   const [deleteHostTarget, setDeleteHostTarget] = useState<Host | null>(null);
+  const [sshKey, setSshKey] = useState<SshPublicKeyInfo | null>(null);
+  const [copiedKeyMode, setCopiedKeyMode] = useState<"pub" | "cmd" | null>(null);
+  const [testingConn, setTestingConn] = useState(false);
+  const [testResult, setTestResult] = useState<HostTestResult | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiGetSshPublicKey(controller.signal)
+      .then((info) => {
+        if (!controller.signal.aborted) setSshKey(info);
+      })
+      .catch((err) => {
+        if (!isAbortError(err)) setSshKey(null);
+      });
+    return () => controller.abort();
+  }, []);
+
+  async function handleTestNewHost() {
+    if (!newHost.hostname.trim() || !newHost.username.trim()) return;
+    setTestingConn(true);
+    setTestResult(null);
+    try {
+      const res = await apiTestHostConnection(
+        newHost.hostname.trim(),
+        newHost.port,
+        newHost.username.trim()
+      );
+      setTestResult(res);
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        latency_ms: null,
+        detail: err instanceof Error ? err.message : "Connection test failed",
+        hint: "",
+      });
+    } finally {
+      setTestingConn(false);
+    }
+  }
 
   async function handleAddHost(e: FormEvent) {
     e.preventDefault();
@@ -254,15 +296,95 @@ export function HostsTab({ hosts, onReload }: HostsTabProps) {
               Auto-detect capabilities over SSH on add
             </label>
 
-            <button
-              type="submit"
-              disabled={addingHost}
-              className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-2 font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition"
-            >
-              <FluentAdd className="h-4 w-4" aria-hidden="true" />
-              {addingHost ? "Adding & Probing..." : "Add Host"}
-            </button>
+            <div className="col-span-2 flex gap-2">
+              <button
+                type="button"
+                disabled={testingConn || !newHost.hostname.trim() || !newHost.username.trim()}
+                onClick={() => void handleTestNewHost()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/70 dark:bg-slate-800 px-3 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-300/70 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+              >
+                <PlugZap className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                {testingConn ? "Testing..." : "Test SSH"}
+              </button>
+              <button
+                type="submit"
+                disabled={addingHost}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-2 font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition"
+              >
+                <FluentAdd className="h-4 w-4" aria-hidden="true" />
+                {addingHost ? "Adding & Probing..." : "Add Host"}
+              </button>
+            </div>
+
+            {testResult && (
+              <div
+                className={`col-span-2 rounded-xl border px-3 py-2 text-[11px] space-y-1 ${
+                  testResult.ok
+                    ? "border-emerald-300 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
+                    : "border-rose-300 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300"
+                }`}
+              >
+                <div className="font-medium break-words">{testResult.detail}</div>
+                {testResult.hint && <div className="opacity-85">{testResult.hint}</div>}
+              </div>
+            )}
           </form>
+
+          {sshKey && (
+            <div className="border-t border-slate-300/80 dark:border-slate-800 pt-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <KeyRound className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                  LabOps SSH Public Key
+                </span>
+                <span className="font-mono text-[10px] text-slate-500 truncate" title={sshKey.fingerprint}>
+                  {sshKey.fingerprint.slice(0, 22)}…
+                </span>
+              </div>
+              <code className="block rounded-lg border border-slate-300/90 dark:border-slate-800 bg-slate-200/60 dark:bg-slate-950 px-2.5 py-2 font-mono text-[10px] text-slate-700 dark:text-slate-300 break-all select-all">
+                {sshKey.public_key}
+              </code>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyToClipboard(sshKey.public_key);
+                    if (ok) {
+                      setCopiedKeyMode("pub");
+                      window.setTimeout(() => setCopiedKeyMode(null), 2000);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/70 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-300/70 dark:hover:bg-slate-700 transition"
+                >
+                  {copiedKeyMode === "pub" ? (
+                    <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  {copiedKeyMode === "pub" ? "Copied key" : "Copy Public Key"}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const cmd = `mkdir -p ~/.ssh && echo "${sshKey.public_key}" >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`;
+                    const ok = await copyToClipboard(cmd);
+                    if (ok) {
+                      setCopiedKeyMode("cmd");
+                      window.setTimeout(() => setCopiedKeyMode(null), 2000);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/60 dark:border-cyan-500/35 bg-cyan-50 dark:bg-cyan-500/10 px-2.5 py-1 text-[11px] font-medium text-cyan-800 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-500/20 transition"
+                >
+                  {copiedKeyMode === "cmd" ? (
+                    <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  {copiedKeyMode === "cmd" ? "Copied install cmd" : "Copy authorized_keys cmd"}
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         <section className="xl:col-span-3 rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-4 space-y-3 shadow-sm dark:shadow-none">

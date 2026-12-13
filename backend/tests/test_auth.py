@@ -522,3 +522,64 @@ def test_audit_log_auto_rotation(client: TestClient, monkeypatch: pytest.MonkeyP
     entries = client.get("/api/audit", params={"limit": 100}).json()
     assert len(entries) == 5
     assert entries[0]["action"] == "auth.login"
+
+
+def test_revoke_all_sessions_and_2fa_recovery_codes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Session epoch invalidates other sessions; 2FA recovery codes are single-use."""
+    import time
+
+    import pyotp
+
+    assert client.post(
+        "/api/auth/login", json={"username": "admin", "password": "super-secret"}
+    ).status_code == 200
+    old_cookie = client.cookies.get(SESSION_COOKIE_NAME)
+    assert old_cookie
+
+    # Revoke all other sessions: current client stays logged in, old_cookie is rejected
+    rev = client.post("/api/auth/sessions/revoke-all")
+    assert rev.status_code == 200
+    assert client.get("/api/auth/me").status_code == 200
+
+    other = TestClient(app, headers={"X-LabOps-CSRF": "1", "Origin": "http://testserver"})
+    other.cookies.set(SESSION_COOKIE_NAME, old_cookie)
+    assert other.get("/api/auth/me").status_code == 401
+
+    # Enable 2FA and verify 8 recovery codes are returned
+    base_ts = 1_700_000_000.0
+    monkeypatch.setattr(time, "time", lambda: base_ts)
+    secret = client.post("/api/auth/2fa/setup").json()["secret"]
+    enable = client.post("/api/auth/2fa/enable", json={"code": pyotp.TOTP(secret).at(int(base_ts))})
+    assert enable.status_code == 200
+    codes = enable.json()["recovery_codes"]
+    assert len(codes) == 8
+
+    # Log out and sign in using a single-use recovery code
+    assert client.post("/api/auth/logout").status_code == 200
+    rec_login = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "super-secret", "totp_code": codes[0]},
+    )
+    assert rec_login.status_code == 200
+    assert client.get("/api/auth/2fa/status").json()["recovery_codes_remaining"] == 7
+
+    # Reusing the consumed recovery code must fail
+    assert client.post("/api/auth/logout").status_code == 200
+    reuse = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "super-secret", "totp_code": codes[0]},
+    )
+    assert reuse.status_code == 401
+
+    # SSH public key auto-generation endpoint works
+    ssh_login = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "super-secret", "totp_code": codes[1]},
+    )
+    assert ssh_login.status_code == 200
+    key_res = client.get("/api/hosts/ssh-key")
+    assert key_res.status_code == 200
+    assert key_res.json()["public_key"].startswith("ssh-ed25519 ")
+    assert key_res.json()["fingerprint"].startswith("SHA256:")

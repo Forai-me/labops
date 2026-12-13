@@ -48,6 +48,13 @@ class SystemdServiceOut(BaseModel):
     description: str
 
 
+class SystemdTimerOut(BaseModel):
+    unit: str
+    activates: str
+    next_run: str
+    last_run: str
+
+
 class AptPackageOut(BaseModel):
     name: str
     current_version: str
@@ -130,6 +137,40 @@ def parse_systemctl_units(raw: str) -> list[SystemdServiceOut]:
             )
         )
     return services
+
+
+def parse_systemctl_timers(raw: str) -> list[SystemdTimerOut]:
+    """Parse `systemctl list-timers --all --no-pager --no-legend --plain` output."""
+    timers: list[SystemdTimerOut] = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        # Columns are separated by 2+ spaces: NEXT | LEFT | LAST | PASSED | UNIT | ACTIVATES
+        cols = [c.strip() for c in re.split(r"\s{2,}", stripped) if c.strip()]
+        if len(cols) < 2:
+            continue
+        # Find the .timer token from the right
+        timer_idx = next(
+            (i for i in range(len(cols) - 1, -1, -1) if cols[i].endswith(".timer")),
+            None,
+        )
+        if timer_idx is None:
+            continue
+        unit = cols[timer_idx]
+        activates = cols[timer_idx + 1] if timer_idx + 1 < len(cols) else ""
+        next_run = cols[0] if timer_idx >= 1 else "n/a"
+        last_run = cols[2] if timer_idx >= 3 else "n/a"
+        timers.append(
+            SystemdTimerOut(
+                unit=unit,
+                activates=activates,
+                next_run=next_run,
+                last_run=last_run,
+            )
+        )
+    timers.sort(key=lambda t: t.unit.lower())
+    return timers
 
 
 def _validate_unit(unit: str) -> str:
@@ -220,15 +261,23 @@ async def service_logs(
     lines: int = Query(default=100, ge=1, le=500),
     host: HostConfig = Depends(get_host_or_404),
 ) -> dict[str, str]:
-    """Fetch recent journalctl logs for a systemd unit."""
+    """Fetch recent journalctl logs for a systemd unit (with passwordless sudo fallback)."""
     safe_unit = _validate_unit(unit)
+    base_cmd = f"journalctl --unit={safe_unit} -n {lines} --no-pager 2>&1"
+    cmd = (
+        base_cmd
+        if host.username == "root"
+        else (
+            f"out=$({base_cmd}); rc=$?; "
+            'if [ $rc -ne 0 ] || printf "%s" "$out" '
+            '| grep -qiE "insufficient permissions|no journal files were opened"; then '
+            f'sudo -n {base_cmd} || {{ printf "%s\\n" "$out"; exit $rc; }}; '
+            'else printf "%s\\n" "$out"; fi'
+        )
+    )
     try:
         async with ssh_pool.lease(host) as conn:
-            res = await conn.run(
-                f"journalctl --unit={safe_unit} -n {lines} --no-pager 2>&1",
-                check=False,
-                timeout=15,
-            )
+            res = await conn.run(cmd, check=False, timeout=15)
             stdout = res.stdout if isinstance(res.stdout, str) else ""
             if res.exit_status != 0:
                 err = res.stderr if isinstance(res.stderr, str) else ""
@@ -238,6 +287,27 @@ async def service_logs(
             return {"unit": safe_unit, "logs": stdout}
     except Exception as exc:
         raise_for_ssh_error(exc, f"fetch logs for '{safe_unit}'")
+
+
+@router.get("/{host_id}/timers", response_model=list[SystemdTimerOut])
+async def list_timers(
+    host: HostConfig = Depends(get_host_or_404),
+) -> list[SystemdTimerOut]:
+    """List systemd timers on the target host."""
+    try:
+        async with ssh_pool.lease(host) as conn:
+            res = await conn.run(
+                "systemctl list-timers --all --no-pager --no-legend --plain",
+                check=False,
+                timeout=10,
+            )
+            stdout = res.stdout if isinstance(res.stdout, str) else ""
+            if res.exit_status != 0 and not stdout.strip():
+                err = res.stderr if isinstance(res.stderr, str) else "systemctl list-timers failed"
+                raise _systemctl_error_http(err, "systemctl list-timers failed")
+            return parse_systemctl_timers(stdout)
+    except Exception as exc:
+        raise_for_ssh_error(exc, "list systemd timers")
 
 
 @router.get("/{host_id}/cron")
@@ -255,7 +325,15 @@ async def read_cron(host: HostConfig = Depends(get_host_or_404)) -> dict[str, st
         "echo '(unavailable without root/sudo read access)'; "
         "fi; "
         "echo ''; echo '=== /etc/crontab & /etc/cron.d ==='; "
-        "head -n 200 /etc/crontab /etc/cron.d/* 2>/dev/null || echo '(none)'"
+        "found=0; "
+        "for f in /etc/crontab /etc/cron.d/*; do "
+        '  if [ -f "$f" ] && [ -r "$f" ]; then '
+        "    found=1; "
+        '    echo "==> $f <=="; '
+        '    head -n 200 "$f"; '
+        "  fi; "
+        "done; "
+        '[ "$found" = "0" ] && echo \'(none)\' || true'
     )
     try:
         async with ssh_pool.lease(host) as conn:

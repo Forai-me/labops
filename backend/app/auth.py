@@ -112,8 +112,8 @@ def _sign(payload: str) -> str:
     return base64.urlsafe_b64encode(mac).decode("ascii").rstrip("=")
 
 
-def create_session_token(username: str) -> str:
-    """Create a signed session token bound to jti, expiration, and password hash version."""
+def create_session_token(username: str, session_epoch: int = 0) -> str:
+    """Create a signed session token bound to jti, expiration, password hash, and session epoch."""
     exp = int(time.time()) + settings.session_ttl_hours * 3600
     jti = secrets.token_urlsafe(16)
     payload_obj = {
@@ -121,6 +121,7 @@ def create_session_token(username: str) -> str:
         "exp": exp,
         "jti": jti,
         "pw": _password_version_digest(),
+        "ep": session_epoch,
     }
     payload_json = json.dumps(payload_obj, separators=(",", ":"), sort_keys=True)
     encoded = base64.urlsafe_b64encode(payload_json.encode("utf-8")).decode("ascii").rstrip("=")
@@ -128,8 +129,11 @@ def create_session_token(username: str) -> str:
     return f"{encoded}.{sig}"
 
 
-def parse_session_claims(token: str | None) -> tuple[str, str, int] | None:
-    """Synchronously verify token signature, expiration, and password hash binding."""
+def parse_session_claims(token: str | None) -> tuple[str, str, int, int] | None:
+    """Synchronously verify token signature, expiration, and password hash binding.
+
+    Returns `(username, jti, exp, session_epoch)` or None.
+    """
     if not token or "." not in token:
         return None
     try:
@@ -148,6 +152,7 @@ def parse_session_claims(token: str | None) -> tuple[str, str, int] | None:
         jti = data.get("jti")
         exp = data.get("exp")
         pw_ver = data.get("pw")
+        ep = data.get("ep", 0)
 
         if (
             not isinstance(username, str)
@@ -157,6 +162,8 @@ def parse_session_claims(token: str | None) -> tuple[str, str, int] | None:
             or not isinstance(exp, int)
             or isinstance(exp, bool)
             or not isinstance(pw_ver, str)
+            or not isinstance(ep, int)
+            or isinstance(ep, bool)
         ):
             return None
 
@@ -167,9 +174,35 @@ def parse_session_claims(token: str | None) -> tuple[str, str, int] | None:
         if not current_pw_ver or not hmac.compare_digest(pw_ver, current_pw_ver):
             return None
 
-        return (username, jti, exp)
+        return (username, jti, exp, ep)
     except Exception:
         return None
+
+
+async def get_session_epoch() -> int:
+    """Return the current global session epoch integer from SQLite app_settings."""
+    async with get_db() as db:
+        cursor = await db.execute("SELECT value FROM app_settings WHERE key = 'session_epoch'")
+        row = await cursor.fetchone()
+        if row and str(row["value"]).isdigit():
+            return int(row["value"])
+        return 0
+
+
+async def bump_session_epoch() -> int:
+    """Increment and persist the global session epoch to invalidate all older sessions."""
+    async with get_db() as db:
+        cursor = await db.execute("SELECT value FROM app_settings WHERE key = 'session_epoch'")
+        row = await cursor.fetchone()
+        current = int(row["value"]) if row and str(row["value"]).isdigit() else 0
+        next_epoch = current + 1
+        await db.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('session_epoch', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(next_epoch),),
+        )
+        await db.commit()
+        return next_epoch
 
 
 async def is_session_revoked(jti: str) -> bool:
@@ -194,13 +227,22 @@ async def revoke_session(jti: str, expires_at: int) -> None:
 
 
 async def verify_session_token(token: str | None) -> str | None:
-    """Validate a session token including server-side revocation check."""
+    """Validate a session token including server-side revocation and session_epoch check."""
     claims = parse_session_claims(token)
     if claims is None:
         return None
-    username, jti, _exp = claims
-    if await is_session_revoked(jti):
-        return None
+    username, jti, _exp, token_epoch = claims
+    async with get_db() as db:
+        cursor = await db.execute("SELECT 1 FROM revoked_sessions WHERE jti = ?", (jti,))
+        if await cursor.fetchone() is not None:
+            return None
+        ep_cursor = await db.execute(
+            "SELECT value FROM app_settings WHERE key = 'session_epoch'"
+        )
+        ep_row = await ep_cursor.fetchone()
+        current_epoch = int(ep_row["value"]) if ep_row and str(ep_row["value"]).isdigit() else 0
+        if token_epoch != current_epoch:
+            return None
     return username
 
 

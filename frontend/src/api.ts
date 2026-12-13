@@ -8,6 +8,7 @@ import type {
   DiffResponse,
   DockerContainer,
   FileBackup,
+  FileBookmark,
   FileEntry,
   FileReadResponse,
   GpioLiveResponse,
@@ -15,13 +16,16 @@ import type {
   Host,
   HostHealth,
   HostInput,
+  HostTestResult,
   ProtectedPath,
   ProxmoxAction,
   ProxmoxGuest,
   ProxmoxGuestType,
   QuickCommand,
   QuickCommandInput,
+  SshPublicKeyInfo,
   SystemdService,
+  SystemdTimer,
   SystemUpdates,
   TwoFactorSetup,
   ValidateResponse,
@@ -104,13 +108,21 @@ export const apiLogin = (username: string, password: string, totp_code = "") =>
   });
 
 export const api2FAStatus = (signal?: AbortSignal) =>
-  request<{ enabled: boolean }>("/api/auth/2fa/status", { signal });
+  request<{ enabled: boolean; recovery_codes_remaining?: number }>("/api/auth/2fa/status", {
+    signal,
+  });
 
 export const api2FASetup = () =>
   request<TwoFactorSetup>("/api/auth/2fa/setup", { method: "POST" });
 
 export const api2FAEnable = (code: string) =>
-  request<{ enabled: boolean }>("/api/auth/2fa/enable", {
+  request<{ enabled: boolean; recovery_codes?: string[] }>("/api/auth/2fa/enable", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+
+export const api2FARegenerateRecovery = (code: string) =>
+  request<{ recovery_codes: string[] }>("/api/auth/2fa/recovery-codes/regenerate", {
     method: "POST",
     body: JSON.stringify({ code }),
   });
@@ -121,8 +133,22 @@ export const api2FADisable = (code: string) =>
     body: JSON.stringify({ code }),
   });
 
+export const apiRevokeAllSessions = () =>
+  request<{ ok: boolean; session_epoch: number }>("/api/auth/sessions/revoke-all", {
+    method: "POST",
+  });
+
 export const apiLogout = () =>
   request<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+
+export const apiGetSshPublicKey = (signal?: AbortSignal) =>
+  request<SshPublicKeyInfo>("/api/hosts/ssh-key", { signal });
+
+export const apiTestHostConnection = (hostname: string, port: number, username: string) =>
+  request<HostTestResult>("/api/hosts/test", {
+    method: "POST",
+    body: JSON.stringify({ hostname, port, username }),
+  });
 
 export const apiListHosts = () => request<Host[]>("/api/hosts");
 
@@ -209,6 +235,9 @@ export const apiListBackups = (hostId: number, path: string, signal?: AbortSigna
     signal,
   });
 
+export const apiPreviewBackupDiff = (hostId: number, backupId: number, signal?: AbortSignal) =>
+  request<DiffResponse>(`/api/files/${hostId}/backups/${backupId}/diff`, { signal });
+
 export const apiRollbackBackup = (
   hostId: number,
   backupId: number,
@@ -223,6 +252,32 @@ export const apiCreateDir = (hostId: number, path: string) =>
   request<{ ok: boolean; path: string }>(`/api/files/${hostId}/mkdir`, {
     method: "POST",
     body: JSON.stringify({ path }),
+  });
+
+export const apiCreateFile = (hostId: number, path: string, content = "") =>
+  request<{ ok: boolean; path: string }>(`/api/files/${hostId}/create`, {
+    method: "POST",
+    body: JSON.stringify({ path, content }),
+  });
+
+export const apiRenamePath = (hostId: number, oldPath: string, newPath: string) =>
+  request<{ ok: boolean; old_path: string; new_path: string }>(`/api/files/${hostId}/rename`, {
+    method: "POST",
+    body: JSON.stringify({ old_path: oldPath, new_path: newPath }),
+  });
+
+export const apiListBookmarks = (hostId: number, signal?: AbortSignal) =>
+  request<FileBookmark[]>(`/api/files/${hostId}/bookmarks`, { signal });
+
+export const apiCreateBookmark = (hostId: number, path: string, label = "") =>
+  request<FileBookmark>(`/api/files/${hostId}/bookmarks`, {
+    method: "POST",
+    body: JSON.stringify({ path, label }),
+  });
+
+export const apiDeleteBookmark = (hostId: number, bookmarkId: number) =>
+  request<{ ok: boolean }>(`/api/files/${hostId}/bookmarks/${bookmarkId}`, {
+    method: "DELETE",
   });
 
 export const apiDeleteFile = (hostId: number, path: string) =>
@@ -321,12 +376,13 @@ export const apiListComposeStacks = (hostId: number, signal?: AbortSignal) =>
 export async function apiRunComposeStackAction(
   hostId: number,
   project: string,
-  configFile: string,
+  configFiles: string | string[],
   action: ComposeAction,
   onChunk: (chunk: string) => void,
   signal?: AbortSignal
 ): Promise<void> {
   const url = `/api/docker/${hostId}/stacks/action`;
+  const files = Array.isArray(configFiles) ? configFiles : [configFiles];
   const res = await fetch(url, {
     method: "POST",
     credentials: "include",
@@ -334,7 +390,12 @@ export async function apiRunComposeStackAction(
       "Content-Type": "application/json",
       "X-LabOps-CSRF": "1",
     },
-    body: JSON.stringify({ project, config_file: configFile, action }),
+    body: JSON.stringify({
+      project,
+      config_file: files[0] ?? "",
+      config_files: files,
+      action,
+    }),
     signal,
   });
 
@@ -403,6 +464,9 @@ export const apiServiceLogs = (
     `/api/system/${hostId}/services/${encodeURIComponent(unit)}/logs?lines=${lines}`,
     { signal }
   );
+
+export const apiListTimers = (hostId: number, signal?: AbortSignal) =>
+  request<SystemdTimer[]>(`/api/system/${hostId}/timers`, { signal });
 
 export const apiReadCron = (hostId: number, signal?: AbortSignal) =>
   request<{ content: string }>(`/api/system/${hostId}/cron`, { signal });

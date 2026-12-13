@@ -5,10 +5,13 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, 
 from fastapi.responses import StreamingResponse
 
 from app.auth import require_auth
-from app.db import get_db, record_audit
+from app.db import get_db, record_audit, utc_now_iso
 from app.deps import get_host_or_404
 from app.file_service import (
     BackupOut,
+    BookmarkIn,
+    BookmarkOut,
+    CreateFileRequest,
     DiffRequest,
     DiffResponse,
     FileEntry,
@@ -17,17 +20,21 @@ from app.file_service import (
     MkdirRequest,
     ProtectedPathIn,
     ProtectedPathOut,
+    RenameRequest,
     ValidateRequest,
     ValidateResponse,
     create_remote_directory,
+    create_remote_file,
     delete_remote_path,
     get_home_directory,
     list_backups,
     list_directory,
     normalize_posix_path,
     open_download_stream,
+    preview_backup_diff,
     preview_diff,
     read_remote_file,
+    rename_remote_path,
     rollback_backup,
     upload_remote_file,
     validate_config_content,
@@ -200,6 +207,15 @@ async def list_backups_endpoint(
     return await list_backups(host.id, path)
 
 
+@router.get("/{host_id}/backups/{backup_id}/diff", response_model=DiffResponse)
+async def preview_backup_diff_endpoint(
+    backup_id: int,
+    host: HostConfig = Depends(get_host_or_404),
+) -> DiffResponse:
+    """Preview unified diff between current remote file and a stored backup."""
+    return await preview_backup_diff(host, backup_id)
+
+
 @router.post("/{host_id}/rollback/{backup_id}")
 async def rollback_backup_endpoint(
     backup_id: int,
@@ -245,6 +261,93 @@ async def create_directory_endpoint(
 ) -> dict[str, object]:
     """Create a directory on the remote host via pooled SFTP."""
     return await create_remote_directory(host, body.path, username)
+
+
+@router.post("/{host_id}/create", status_code=status.HTTP_201_CREATED)
+async def create_file_endpoint(
+    body: CreateFileRequest,
+    host: HostConfig = Depends(get_host_or_404),
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    """Create a new regular file on the remote host via pooled SFTP."""
+    return await create_remote_file(host, body.path, body.content, username)
+
+
+@router.post("/{host_id}/rename")
+async def rename_path_endpoint(
+    body: RenameRequest,
+    host: HostConfig = Depends(get_host_or_404),
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    """Rename or move a remote file or directory via pooled SFTP."""
+    return await rename_remote_path(host, body.old_path, body.new_path, username)
+
+
+@router.get("/{host_id}/bookmarks", response_model=list[BookmarkOut])
+async def list_bookmarks_endpoint(
+    host: HostConfig = Depends(get_host_or_404),
+) -> list[BookmarkOut]:
+    """List pinned directory bookmarks for the target host."""
+    async with get_db() as db:
+        cursor = await db.execute(
+            "SELECT id, host_id, path, label, created_at "
+            "FROM file_bookmarks WHERE host_id = ? ORDER BY path ASC",
+            (host.id,),
+        )
+        rows = await cursor.fetchall()
+        return [BookmarkOut(**dict(row)) for row in rows]
+
+
+@router.post(
+    "/{host_id}/bookmarks",
+    response_model=BookmarkOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_bookmark_endpoint(
+    body: BookmarkIn,
+    host: HostConfig = Depends(get_host_or_404),
+) -> BookmarkOut:
+    """Pin a directory path as a bookmark for the target host."""
+    norm = normalize_posix_path(body.path)
+    label = body.label.strip() or (norm.rsplit("/", 1)[-1] or "/")
+    now = utc_now_iso()
+    async with get_db() as db:
+        try:
+            cursor = await db.execute(
+                "INSERT INTO file_bookmarks (host_id, path, label, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (host.id, norm, label, now),
+            )
+            await db.commit()
+        except aiosqlite.IntegrityError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Bookmark '{norm}' already exists",
+            ) from exc
+        row_cursor = await db.execute(
+            "SELECT id, host_id, path, label, created_at FROM file_bookmarks WHERE id = ?",
+            (cursor.lastrowid,),
+        )
+        row = await row_cursor.fetchone()
+        assert row is not None
+        return BookmarkOut(**dict(row))
+
+
+@router.delete("/{host_id}/bookmarks/{bookmark_id}")
+async def delete_bookmark_endpoint(
+    bookmark_id: int,
+    host: HostConfig = Depends(get_host_or_404),
+) -> dict[str, bool]:
+    """Remove a pinned directory bookmark for the target host."""
+    async with get_db() as db:
+        cursor = await db.execute(
+            "DELETE FROM file_bookmarks WHERE id = ? AND host_id = ?",
+            (bookmark_id, host.id),
+        )
+        await db.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bookmark not found")
+    return {"ok": True}
 
 
 @router.delete("/{host_id}/delete")

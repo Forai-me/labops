@@ -92,6 +92,16 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     last_used_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS file_bookmarks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    UNIQUE(host_id, path),
+    FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
+);
 """
 
 DEFAULT_COMMANDS = [
@@ -234,6 +244,22 @@ async def init_db() -> None:
                 """
             )
             await db.execute("PRAGMA user_version = 3")
+
+        if user_version < 4:
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS file_bookmarks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    host_id INTEGER NOT NULL,
+                    path TEXT NOT NULL,
+                    label TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                    UNIQUE(host_id, path),
+                    FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
+                )
+                """
+            )
+            await db.execute("PRAGMA user_version = 4")
 
         cursor = await db.execute("SELECT COUNT(*) FROM quick_commands")
         row = await cursor.fetchone()

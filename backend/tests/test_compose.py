@@ -192,5 +192,10 @@ def test_compose_endpoints_streaming_and_validation(
     )
     assert conn.create_process.call_args.args[0] == f"{expected_cmd} 2>&1"
 
+    multi_cmd = build_compose_action_command(
+        "site", ["/srv/compose.yml", "/srv/compose.override.yml"], "up"
+    )
+    assert "-f /srv/compose.yml -f /srv/compose.override.yml up -d" in multi_cmd
+
     audit_entries = client.get("/api/audit").json()
     assert any(e["action"] == "docker.compose.pull_up" for e in audit_entries)

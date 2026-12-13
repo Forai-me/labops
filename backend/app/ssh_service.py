@@ -77,11 +77,36 @@ if [ -z "$temp_raw" ]; then
     [ -r "$tz" ] && temp_raw=$(cat "$tz" 2>/dev/null) && [ -n "$temp_raw" ] && break
   done
 fi
+disks=$(df -Pm -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null | awk '
+  NR>1 && NF>=6 {
+    dev=$1; total_mb=$2; used_mb=$3; pct=$5; mnt=$6;
+    if (dev ~ /^\/dev\// && mnt !~ /^\/boot\/efi$/ && mnt !~ /^\/run\// \
+        && mnt !~ /^\/var\/lib\/docker\// && !seen[dev]++) {
+      total_gb=int((total_mb+512)/1024);
+      used_gb=int((used_mb+512)/1024);
+      if (total_gb > 0) {
+        if (n++) printf ";";
+        printf "%s|%d|%d|%s", mnt, total_gb, used_gb, pct;
+        if (n >= 6) exit;
+      }
+    }
+  }')
+zfs_pools=""
+if command -v zpool >/dev/null 2>&1; then
+  zfs_pools=$(zpool list -H -o name,health,size,alloc,cap 2>/dev/null | awk '
+    NF>=5 {
+      if (n++) printf ";";
+      printf "%s|%s|%s|%s|%s", $1, $2, $3, $4, $5;
+      if (n >= 6) exit;
+    }')
+fi
 echo "UPTIME=$uptime_s"
 echo "LOAD=$load"
 echo "CORES=$cores"
 echo "MEM=${mem:-0,0}"
 echo "DISK=${disk:-0,0,0%}"
+echo "DISKS=$disks"
+echo "ZFS=$zfs_pools"
 echo "TEMP=$temp_raw"
 """.strip()
 
@@ -140,6 +165,100 @@ class _PoolEntry:
 
 
 _tofu_lock = asyncio.Lock()
+
+
+def ensure_ssh_keypair() -> tuple[str, str]:
+    """Ensure LabOps Ed25519 SSH keypair exists without overwriting existing keys.
+
+    Returns `(public_key_openssh, sha256_fingerprint)`.
+    """
+    priv_path = settings.ssh_key_path
+    pub_path = priv_path.with_suffix(".pub")
+    priv_path.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        os.chmod(priv_path.parent, 0o700)
+
+    if not priv_path.exists():
+        key = asyncssh.generate_private_key("ssh-ed25519", comment="labops")
+        priv_bytes = key.export_private_key()
+        pub_bytes = key.export_public_key("openssh")
+        fd = os.open(priv_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, priv_bytes)
+        finally:
+            os.close(fd)
+        pub_path.write_bytes(pub_bytes)
+        with contextlib.suppress(OSError):
+            os.chmod(pub_path, 0o644)
+        return (pub_bytes.decode("ascii").strip(), key.get_fingerprint("sha256"))
+
+    key = asyncssh.read_private_key(str(priv_path))
+    if not pub_path.exists():
+        pub_bytes = key.export_public_key("openssh")
+        pub_path.write_bytes(pub_bytes)
+        with contextlib.suppress(OSError):
+            os.chmod(pub_path, 0o644)
+        pub_text = pub_bytes.decode("ascii").strip()
+    else:
+        pub_text = pub_path.read_text(encoding="utf-8").strip()
+    return (pub_text, key.get_fingerprint("sha256"))
+
+
+async def test_ssh_connection(hostname: str, port: int, username: str) -> dict[str, object]:
+    """Test SSH reachability and key authentication with human-readable diagnostics."""
+    started = time.monotonic()
+    temp_host = HostConfig(id=0, name=hostname, hostname=hostname, port=port, username=username)
+    try:
+        conn = await open_ssh_connection(temp_host)
+        try:
+            await conn.run("true", check=False, timeout=5)
+        finally:
+            conn.close()
+        latency_ms = round((time.monotonic() - started) * 1000)
+        return {
+            "ok": True,
+            "latency_ms": latency_ms,
+            "detail": f"Connected to {username}@{hostname}:{port} ({latency_ms} ms)",
+            "hint": "",
+        }
+    except HostKeyVerificationError as exc:
+        return {
+            "ok": False,
+            "latency_ms": None,
+            "detail": str(exc),
+            "hint": "Use Trust Key or Clear Key if the server was reinstalled.",
+        }
+    except asyncssh.PermissionDenied as exc:
+        return {
+            "ok": False,
+            "latency_ms": None,
+            "detail": f"SSH authentication failed: {exc}",
+            "hint": "Add the LabOps public key to ~/.ssh/authorized_keys on the target host.",
+        }
+    except TimeoutError:
+        return {
+            "ok": False,
+            "latency_ms": None,
+            "detail": f"Connection timed out to {hostname}:{port}",
+            "hint": "Verify IP/hostname, firewall rules, and that sshd is running.",
+        }
+    except OSError as exc:
+        return {
+            "ok": False,
+            "latency_ms": None,
+            "detail": f"Network error connecting to {hostname}:{port}: {exc}",
+            "hint": (
+                "Check host IP, port, and container routing "
+                "(use host.docker.internal for the Docker host)."
+            ),
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "latency_ms": None,
+            "detail": f"SSH check failed: {exc}",
+            "hint": "",
+        }
 
 
 def _host_spec(host: HostConfig) -> str:
@@ -463,6 +582,37 @@ def parse_health_output(raw: str) -> dict[str, object]:
     disk_used_gb = _safe_int(disk_parts[1], 0) if len(disk_parts) >= 3 else 0
     disk_pct = _safe_int(disk_parts[2].rstrip("%"), 0) if len(disk_parts) >= 3 else 0
 
+    disks: list[dict[str, object]] = []
+    disks_raw = values.get("DISKS", "").strip()
+    if disks_raw:
+        for item in disks_raw.split(";"):
+            parts = item.split("|")
+            if len(parts) >= 4 and parts[0]:
+                disks.append(
+                    {
+                        "mount": parts[0],
+                        "total_gb": _safe_int(parts[1], 0),
+                        "used_gb": _safe_int(parts[2], 0),
+                        "pct": _safe_int(parts[3].rstrip("%"), 0),
+                    }
+                )
+
+    zfs_pools: list[dict[str, str]] = []
+    zfs_raw = values.get("ZFS", "").strip()
+    if zfs_raw:
+        for item in zfs_raw.split(";"):
+            parts = item.split("|")
+            if len(parts) >= 5 and parts[0]:
+                zfs_pools.append(
+                    {
+                        "name": parts[0],
+                        "health": parts[1],
+                        "size": parts[2],
+                        "alloc": parts[3],
+                        "cap": parts[4],
+                    }
+                )
+
     temp_raw = values.get("TEMP", "")
     temp_c: float | None = None
     if temp_raw.isdigit():
@@ -481,6 +631,8 @@ def parse_health_output(raw: str) -> dict[str, object]:
         "disk_total_gb": disk_total_gb,
         "disk_used_gb": disk_used_gb,
         "disk_pct": disk_pct,
+        "disks": disks,
+        "zfs_pools": zfs_pools,
         "temp_c": temp_c,
     }
 

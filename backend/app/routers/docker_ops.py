@@ -59,7 +59,8 @@ class ComposeStackOut(BaseModel):
 
 class ComposeActionRequest(BaseModel):
     project: str = Field(..., min_length=1, max_length=128)
-    config_file: str = Field(..., min_length=1, max_length=1024)
+    config_file: str = Field(default="", max_length=1024)
+    config_files: list[str] = Field(default_factory=list, max_length=16)
     action: ComposeAction
 
 
@@ -264,11 +265,14 @@ def _validate_compose_config_file(config_file: str) -> str:
     return norm
 
 
-def build_compose_action_command(project: str, config_file: str, action: ComposeAction) -> str:
-    """Build a POSIX-safe `docker compose` shell command."""
+def build_compose_action_command(
+    project: str, config_files: str | list[str], action: ComposeAction
+) -> str:
+    """Build a POSIX-safe `docker compose` shell command supporting single or multi-file stacks."""
     q_proj = shlex.quote(project)
-    q_file = shlex.quote(config_file)
-    base = f"docker compose -p {q_proj} -f {q_file}"
+    files = [config_files] if isinstance(config_files, str) else list(config_files)
+    file_flags = " ".join(f"-f {shlex.quote(f)}" for f in files)
+    base = f"docker compose -p {q_proj} {file_flags}"
     if action == "pull_up":
         return f"{base} pull && {base} up -d"
     if action == "up":
@@ -358,14 +362,20 @@ async def compose_stack_action(
 ) -> StreamingResponse:
     """Execute a Docker Compose stack action and stream stdout/stderr live."""
     safe_project = _validate_container_ref(payload.project.strip())
-    safe_config = _validate_compose_config_file(payload.config_file)
-    cmd = build_compose_action_command(safe_project, safe_config, payload.action)
+    raw_files = payload.config_files or ([payload.config_file] if payload.config_file else [])
+    if not raw_files:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one Compose config file is required",
+        )
+    safe_configs = [_validate_compose_config_file(cf) for cf in raw_files]
+    cmd = build_compose_action_command(safe_project, safe_configs, payload.action)
 
     await record_audit(
         username,
         f"docker.compose.{payload.action}",
         f"{host.name}:{safe_project}",
-        safe_config,
+        ",".join(safe_configs),
     )
 
     async def stream_output() -> AsyncIterator[str]:

@@ -103,15 +103,14 @@ export function LoginView({ onSuccess }: LoginViewProps) {
                 className="flex items-center gap-1.5 text-xs font-medium text-cyan-700 dark:text-cyan-300 mb-1.5"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                2FA Code (Authenticator)
+                2FA Code or Recovery Code
               </label>
               <input
                 id="login-totp"
                 ref={totpInputRef}
                 type="text"
-                inputMode="numeric"
                 autoComplete="one-time-code"
-                placeholder="123456"
+                placeholder="123456 or XXXX-XXXX"
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value)}
                 required

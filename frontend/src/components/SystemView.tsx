@@ -7,17 +7,18 @@ import {
   FluentSync,
   FluentTerminal,
 } from "@react-symbols/icons/fluent";
-import { AlertTriangle, CalendarClock, PackageCheck, ShieldAlert, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, CalendarClock, Clock, PackageCheck, ShieldAlert, SlidersHorizontal } from "lucide-react";
 import {
   apiListAptUpdates,
   apiListServices,
+  apiListTimers,
   apiReadCron,
   apiRefreshAptUpdates,
   apiServiceAction,
   apiServiceLogs,
   isAbortError,
 } from "../api";
-import type { Host, SystemdService, SystemUpdates } from "../types";
+import type { Host, SystemdService, SystemdTimer, SystemUpdates } from "../types";
 import { ConfirmDialog, LogViewerModal } from "./Modal";
 
 interface SystemViewProps {
@@ -32,7 +33,7 @@ interface SystemViewProps {
   ) => void;
 }
 
-type SubTab = "services" | "cron" | "updates";
+type SubTab = "services" | "timers" | "cron" | "updates";
 
 const MAX_DISPLAYED_SERVICES = 80;
 
@@ -61,6 +62,11 @@ export function SystemView({
   const [loadingCron, setLoadingCron] = useState(false);
   const [cronError, setCronError] = useState<string | null>(null);
 
+  const [timers, setTimers] = useState<SystemdTimer[]>([]);
+  const [timersFilter, setTimersFilter] = useState("");
+  const [loadingTimers, setLoadingTimers] = useState(false);
+  const [timersError, setTimersError] = useState<string | null>(null);
+
   const [updates, setUpdates] = useState<SystemUpdates | null>(null);
   const [updatesFilter, setUpdatesFilter] = useState("");
   const [loadingUpdates, setLoadingUpdates] = useState(false);
@@ -68,6 +74,7 @@ export function SystemView({
   const [updatesError, setUpdatesError] = useState<string | null>(null);
 
   const servicesAbortRef = useRef<AbortController | null>(null);
+  const timersAbortRef = useRef<AbortController | null>(null);
   const cronAbortRef = useRef<AbortController | null>(null);
   const updatesAbortRef = useRef<AbortController | null>(null);
   const logsAbortRef = useRef<AbortController | null>(null);
@@ -87,6 +94,8 @@ export function SystemView({
   useEffect(() => {
     setServices([]);
     setServiceError(null);
+    setTimers([]);
+    setTimersError(null);
     setCronText("");
     setCronError(null);
     setUpdates(null);
@@ -119,6 +128,33 @@ export function SystemView({
     } finally {
       if (servicesAbortRef.current === controller) {
         setLoadingServices(false);
+      }
+    }
+  }, [hostId]);
+
+  const loadTimers = useCallback(async () => {
+    timersAbortRef.current?.abort();
+    if (!hostId) {
+      setTimers([]);
+      setTimersError(null);
+      setLoadingTimers(false);
+      return;
+    }
+    const controller = new AbortController();
+    timersAbortRef.current = controller;
+    setLoadingTimers(true);
+    setTimersError(null);
+    try {
+      const list = await apiListTimers(hostId, controller.signal);
+      if (controller.signal.aborted) return;
+      setTimers(list);
+    } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) return;
+      setTimers([]);
+      setTimersError(err instanceof Error ? err.message : "Failed to load systemd timers");
+    } finally {
+      if (timersAbortRef.current === controller) {
+        setLoadingTimers(false);
       }
     }
   }, [hostId]);
@@ -204,15 +240,17 @@ export function SystemView({
 
   useEffect(() => {
     if (subTab === "services") void loadServices();
+    if (subTab === "timers") void loadTimers();
     if (subTab === "cron") void loadCron();
     if (subTab === "updates") void loadUpdates();
     return () => {
       servicesAbortRef.current?.abort();
+      timersAbortRef.current?.abort();
       cronAbortRef.current?.abort();
       updatesAbortRef.current?.abort();
       logsAbortRef.current?.abort();
     };
-  }, [subTab, loadServices, loadCron, loadUpdates]);
+  }, [subTab, loadServices, loadTimers, loadCron, loadUpdates]);
 
   async function executeServiceAction(unit: string, action: "start" | "stop" | "restart") {
     markBusy(unit, true);
@@ -272,6 +310,18 @@ export function SystemView({
           </button>
           <button
             type="button"
+            onClick={() => setSubTab("timers")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              subTab === "timers"
+                ? "bg-cyan-600 text-white"
+                : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+            Timers
+          </button>
+          <button
+            type="button"
             onClick={() => setSubTab("cron")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
               subTab === "cron"
@@ -316,16 +366,20 @@ export function SystemView({
                 void (
                   subTab === "services"
                     ? loadServices()
-                    : subTab === "cron"
-                      ? loadCron()
-                      : loadUpdates()
+                    : subTab === "timers"
+                      ? loadTimers()
+                      : subTab === "cron"
+                        ? loadCron()
+                        : loadUpdates()
                 )
               }
               className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-800 transition"
             >
               <FluentSync
                 className={`h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400 ${
-                  loadingServices || loadingCron || loadingUpdates ? "animate-spin" : ""
+                  loadingServices || loadingTimers || loadingCron || loadingUpdates
+                    ? "animate-spin"
+                    : ""
                 }`}
                 aria-hidden="true"
               />
@@ -443,6 +497,71 @@ export function SystemView({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {subTab === "timers" && hosts.length === 0 && (
+        <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          Add a host in Settings first to inspect systemd timers.
+        </div>
+      )}
+
+      {subTab === "timers" && hosts.length > 0 && (
+        <div className="space-y-3">
+          <input
+            aria-label="Filter systemd timers"
+            placeholder="Filter timers (e.g. apt, fstrim, certbot)..."
+            value={timersFilter}
+            onChange={(e) => setTimersFilter(e.target.value)}
+            className="w-full max-w-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
+          />
+          {timersError && (
+            <div className="rounded-xl border border-rose-300 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+              {timersError}
+            </div>
+          )}
+          {loadingTimers && timers.length === 0 ? (
+            <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-xs text-slate-500">
+              Loading systemd timers...
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {timers
+                .filter((t) => {
+                  const q = timersFilter.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    t.unit.toLowerCase().includes(q) || t.activates.toLowerCase().includes(q)
+                  );
+                })
+                .map((t) => (
+                  <div
+                    key={t.unit}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 px-3 py-2.5 text-xs shadow-sm dark:shadow-none"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono font-medium text-slate-900 dark:text-white truncate">
+                        {t.unit}
+                      </div>
+                      {t.activates && (
+                        <div className="font-mono text-[11px] text-cyan-700 dark:text-cyan-400 truncate">
+                          → {t.activates}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 text-right font-mono">
+                      <div>Next: {t.next_run}</div>
+                      <div>Last: {t.last_run}</div>
+                    </div>
+                  </div>
+                ))}
+              {!loadingTimers && timers.length === 0 && !timersError && (
+                <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-xs text-slate-500">
+                  No systemd timers found on this host.
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
