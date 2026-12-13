@@ -7,15 +7,18 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.auth import require_auth
+from app.config import settings
 from app.db import get_db, record_audit, utc_now_iso
 from app.deps import get_host_or_404, raise_for_ssh_error
 from app.routers.summary import clear_summary_cache
 from app.ssh_service import (
     HostConfig,
+    ensure_ssh_keypair,
     fetch_host_health,
     probe_host_capabilities,
     remove_known_host,
     ssh_pool,
+    test_ssh_connection,
     trust_host_key,
 )
 
@@ -50,12 +53,47 @@ class HostOut(HostBase):
     created_at: str
 
 
+class HostTestIn(BaseModel):
+    hostname: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=22, ge=1, le=65535)
+    username: str = Field(min_length=1, max_length=64)
+
+
+class SshPublicKeyOut(BaseModel):
+    public_key: str
+    fingerprint: str
+    key_path: str
+
+
 def _row_to_host_out(row: aiosqlite.Row) -> HostOut:
     data = dict(row)
     data["has_docker"] = bool(data["has_docker"])
     data["has_proxmox"] = bool(data["has_proxmox"])
     data["has_gpio"] = bool(data["has_gpio"])
     return HostOut(**data)
+
+
+@router.get("/ssh-key", response_model=SshPublicKeyOut)
+async def get_ssh_public_key() -> SshPublicKeyOut:
+    """Return LabOps's Ed25519 SSH public key (auto-generating the keypair if missing)."""
+    try:
+        pub, fp = ensure_ssh_keypair()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Could not read or generate SSH keypair: {exc}",
+        ) from exc
+    return SshPublicKeyOut(
+        public_key=pub,
+        fingerprint=fp,
+        key_path=str(settings.ssh_key_path),
+    )
+
+
+@router.post("/test")
+async def test_host_connection(body: HostTestIn) -> dict[str, object]:
+    """Test SSH connectivity and key auth to a target host before or after saving."""
+    return await test_ssh_connection(body.hostname.strip(), body.port, body.username.strip())
 
 
 @router.get("", response_model=list[HostOut])

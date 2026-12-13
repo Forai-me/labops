@@ -1,6 +1,9 @@
 """Authentication endpoints (login, logout, current user, and TOTP 2FA)."""
 
+import hashlib
 import hmac
+import json
+import secrets
 import time
 
 import pyotp
@@ -11,8 +14,10 @@ from pydantic import BaseModel
 from app.auth import (
     SESSION_COOKIE_NAME,
     _last_header_value,
+    bump_session_epoch,
     create_session_token,
     get_client_ip,
+    get_session_epoch,
     parse_session_claims,
     rate_limiter,
     require_auth,
@@ -89,6 +94,69 @@ async def _verify_totp_no_replay(secret: str, code: str) -> bool:
     return True
 
 
+def _normalize_recovery_code(raw: str) -> str:
+    return raw.strip().upper().replace("-", "").replace(" ", "")
+
+
+def _hash_recovery_code(normalized: str) -> str:
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _generate_recovery_codes(count: int = 8) -> tuple[list[str], list[str]]:
+    """Generate human-readable single-use recovery codes and their SHA-256 hashes."""
+    codes: list[str] = []
+    hashes: list[str] = []
+    for _ in range(count):
+        token = secrets.token_hex(4).upper()
+        formatted = f"{token[:4]}-{token[4:]}"
+        codes.append(formatted)
+        hashes.append(_hash_recovery_code(token))
+    return codes, hashes
+
+
+async def _load_recovery_hashes() -> list[str]:
+    raw = await _get_setting("totp_recovery_hashes")
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            return [str(item) for item in parsed if isinstance(item, str) and item]
+    except json.JSONDecodeError:
+        pass
+    return []
+
+
+async def _consume_recovery_code(code: str) -> bool:
+    """Verify and consume a single-use 2FA recovery code if present."""
+    normalized = _normalize_recovery_code(code)
+    if len(normalized) != 8:
+        return False
+    digest = _hash_recovery_code(normalized)
+    hashes = await _load_recovery_hashes()
+    matched_idx = next(
+        (idx for idx, stored in enumerate(hashes) if hmac.compare_digest(stored, digest)),
+        None,
+    )
+    if matched_idx is None:
+        return False
+    remaining = hashes[:matched_idx] + hashes[matched_idx + 1 :]
+    await _set_setting("totp_recovery_hashes", json.dumps(remaining))
+    return True
+
+
+def _set_session_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        secure=_effective_cookie_secure(request),
+        max_age=settings.session_ttl_hours * 3600,
+        path="/",
+    )
+
+
 async def _get_setting(key: str) -> str:
     async with get_db() as db:
         cursor = await db.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
@@ -136,6 +204,7 @@ async def login(
 
     totp_enabled = await _get_setting("totp_enabled") == "1"
     totp_secret = await _get_setting("totp_secret")
+    used_recovery = False
     if totp_enabled and totp_secret:
         code = body.totp_code.strip()
         if not code:
@@ -144,24 +213,24 @@ async def login(
                 content={"detail": "2FA code required", "totp_required": True},
             )
         if not await _verify_totp_no_replay(totp_secret, code):
-            rate_limiter.record_failure(client_ip)
-            return JSONResponse(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                content={"detail": "Invalid 2FA code", "totp_required": True},
-            )
+            if await _consume_recovery_code(code):
+                used_recovery = True
+            else:
+                rate_limiter.record_failure(client_ip)
+                return JSONResponse(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    content={"detail": "Invalid 2FA code", "totp_required": True},
+                )
 
     rate_limiter.reset(client_ip)
-    await record_audit(settings.admin_username, "auth.login", client_ip)
-    token = create_session_token(settings.admin_username)
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=token,
-        httponly=True,
-        samesite="lax",
-        secure=_effective_cookie_secure(request),
-        max_age=settings.session_ttl_hours * 3600,
-        path="/",
+    await record_audit(
+        settings.admin_username,
+        "auth.login_recovery" if used_recovery else "auth.login",
+        client_ip,
     )
+    epoch = await get_session_epoch()
+    token = create_session_token(settings.admin_username, session_epoch=epoch)
+    _set_session_cookie(response, request, token)
     return AuthStatusResponse(username=settings.admin_username)
 
 
@@ -174,7 +243,7 @@ async def logout(
     """Revoke the active session token and clear the session cookie."""
     claims = parse_session_claims(labops_session)
     if claims is not None:
-        username, jti, exp = claims
+        username, jti, exp, _ep = claims
         await revoke_session(jti, exp)
         await record_audit(username, "auth.logout", get_client_ip(request))
     response.delete_cookie(
@@ -187,6 +256,25 @@ async def logout(
     return {"ok": True}
 
 
+@router.post("/sessions/revoke-all")
+async def revoke_all_sessions(
+    request: Request,
+    response: Response,
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    """Invalidate all other active sessions by bumping session_epoch and re-issuing current."""
+    next_epoch = await bump_session_epoch()
+    fresh_token = create_session_token(username, session_epoch=next_epoch)
+    _set_session_cookie(response, request, fresh_token)
+    await record_audit(
+        username,
+        "auth.sessions_revoked",
+        get_client_ip(request),
+        f"epoch={next_epoch}",
+    )
+    return {"ok": True, "session_epoch": next_epoch}
+
+
 @router.get("/me", response_model=AuthStatusResponse)
 async def me(username: str = Depends(require_auth)) -> AuthStatusResponse:
     """Return the currently authenticated username."""
@@ -194,10 +282,11 @@ async def me(username: str = Depends(require_auth)) -> AuthStatusResponse:
 
 
 @router.get("/2fa/status", dependencies=[Depends(require_auth)])
-async def two_factor_status() -> dict[str, bool]:
-    """Return whether TOTP 2FA is currently enabled."""
+async def two_factor_status() -> dict[str, object]:
+    """Return whether TOTP 2FA is enabled and how many recovery codes remain."""
     enabled = await _get_setting("totp_enabled") == "1"
-    return {"enabled": enabled}
+    hashes = await _load_recovery_hashes() if enabled else []
+    return {"enabled": enabled, "recovery_codes_remaining": len(hashes)}
 
 
 @router.post(
@@ -228,9 +317,10 @@ async def two_factor_setup(
 async def two_factor_enable(
     body: TwoFactorCodeRequest,
     request: Request,
+    response: Response,
     username: str = Depends(require_auth),
-) -> dict[str, bool]:
-    """Verify a TOTP code against the pending secret and enable 2FA."""
+) -> dict[str, object]:
+    """Verify a TOTP code against the pending secret, enable 2FA, and issue recovery codes."""
     if await _get_setting("totp_enabled") == "1":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -257,18 +347,57 @@ async def two_factor_enable(
             detail="Invalid TOTP verification code",
         )
     rate_limiter.reset(rate_key)
+    recovery_codes, recovery_hashes = _generate_recovery_codes()
     await _set_setting("totp_secret", pending)
     await _set_setting("totp_enabled", "1")
     await _set_setting("totp_pending_secret", "")
     await _set_setting("totp_last_step", "")
+    await _set_setting("totp_recovery_hashes", json.dumps(recovery_hashes))
+    next_epoch = await bump_session_epoch()
+    _set_session_cookie(response, request, create_session_token(username, session_epoch=next_epoch))
     await record_audit(username, "auth.2fa_enable", client_ip)
-    return {"enabled": True}
+    return {"enabled": True, "recovery_codes": recovery_codes}
+
+
+@router.post("/2fa/recovery-codes/regenerate")
+async def regenerate_recovery_codes(
+    body: TwoFactorCodeRequest,
+    request: Request,
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    """Verify current TOTP code and generate a fresh set of 8 single-use recovery codes."""
+    client_ip = get_client_ip(request)
+    rate_key = f"2fa:{client_ip}"
+    if rate_limiter.is_limited(rate_key):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed 2FA attempts. Try again later.",
+        )
+
+    secret = await _get_setting("totp_secret")
+    if not secret or await _get_setting("totp_enabled") != "1":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="2FA is not enabled",
+        )
+    if not await _verify_totp_no_replay(secret, body.code):
+        rate_limiter.record_failure(rate_key)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid TOTP verification code",
+        )
+    rate_limiter.reset(rate_key)
+    recovery_codes, recovery_hashes = _generate_recovery_codes()
+    await _set_setting("totp_recovery_hashes", json.dumps(recovery_hashes))
+    await record_audit(username, "auth.2fa_recovery_regenerate", client_ip)
+    return {"recovery_codes": recovery_codes}
 
 
 @router.post("/2fa/disable")
 async def two_factor_disable(
     body: TwoFactorCodeRequest,
     request: Request,
+    response: Response,
     username: str = Depends(require_auth),
 ) -> dict[str, bool]:
     """Verify current TOTP code and disable 2FA."""
@@ -292,5 +421,8 @@ async def two_factor_disable(
     await _set_setting("totp_secret", "")
     await _set_setting("totp_pending_secret", "")
     await _set_setting("totp_last_step", "")
+    await _set_setting("totp_recovery_hashes", "")
+    next_epoch = await bump_session_epoch()
+    _set_session_cookie(response, request, create_session_token(username, session_epoch=next_epoch))
     await record_audit(username, "auth.2fa_disable", client_ip)
     return {"enabled": False}

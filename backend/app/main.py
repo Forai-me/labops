@@ -1,5 +1,6 @@
 """FastAPI application entry point."""
 
+import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -27,7 +28,7 @@ from app.routers import (
     terminal,
     tokens,
 )
-from app.ssh_service import ssh_pool
+from app.ssh_service import ensure_ssh_keypair, ssh_pool
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -108,6 +109,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Validate runtime settings, initialize SQLite schema, and manage SSH pool lifecycle."""
     validate_runtime_settings()
     await init_db()
+    with contextlib.suppress(OSError):
+        ensure_ssh_keypair()
     await ssh_pool.start()
     try:
         yield
@@ -117,7 +120,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.5.4",
+    version="0.5.5",
     lifespan=lifespan,
     docs_url="/docs" if settings.docs_enabled else None,
     redoc_url="/redoc" if settings.docs_enabled else None,

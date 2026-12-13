@@ -125,6 +125,29 @@ class MkdirRequest(BaseModel):
     path: str
 
 
+class CreateFileRequest(BaseModel):
+    path: str
+    content: str = ""
+
+
+class RenameRequest(BaseModel):
+    old_path: str
+    new_path: str
+
+
+class BookmarkIn(BaseModel):
+    path: str = Field(min_length=1, max_length=512)
+    label: str = Field(default="", max_length=64)
+
+
+class BookmarkOut(BaseModel):
+    id: int
+    host_id: int
+    path: str
+    label: str
+    created_at: str
+
+
 class ValidateRequest(BaseModel):
     path: str
     content: str
@@ -337,12 +360,12 @@ async def _check_protected_with_realpath(
 async def _resolve_write_target_and_mode(
     sftp: object,
     norm_path: str,
-) -> tuple[str, int | None]:
-    """Determine final write target (following symlink targets) and existing mode bits."""
+) -> tuple[str, int | None, int | None, int | None]:
+    """Determine final write target (following symlinks), mode bits, uid, and gid."""
     try:
         lstat_attrs = await sftp.lstat(norm_path)  # type: ignore[attr-defined]
     except asyncssh.SFTPNoSuchFile:
-        return (norm_path, None)
+        return (norm_path, None, None, None)
 
     perms = getattr(lstat_attrs, "permissions", None)
     if perms is not None and stat.S_ISLNK(perms):
@@ -354,21 +377,49 @@ async def _resolve_write_target_and_mode(
             target_attrs = await sftp.stat(write_target)  # type: ignore[attr-defined]
             t_perms = getattr(target_attrs, "permissions", None)
             orig_mode = stat.S_IMODE(t_perms) if t_perms is not None else None
+            orig_uid = getattr(target_attrs, "uid", None)
+            orig_gid = getattr(target_attrs, "gid", None)
         except asyncssh.SFTPNoSuchFile:
             orig_mode = None
-        return (write_target, orig_mode)
+            orig_uid = None
+            orig_gid = None
+        return (write_target, orig_mode, orig_uid, orig_gid)
 
     orig_mode = stat.S_IMODE(perms) if perms is not None else None
-    return (norm_path, orig_mode)
+    orig_uid = getattr(lstat_attrs, "uid", None)
+    orig_gid = getattr(lstat_attrs, "gid", None)
+    return (norm_path, orig_mode, orig_uid, orig_gid)
 
 
 async def _atomic_write_chunks(
     sftp: object,
     norm_path: str,
     chunks: AsyncIterator[bytes],
+    identity: RemoteUserIdentity | None = None,
 ) -> int:
-    """Write bytes atomically via a temporary file + posix_rename preserving permissions."""
-    write_target, orig_mode = await _resolve_write_target_and_mode(sftp, norm_path)
+    """Write bytes atomically via temp file + posix_rename, preserving owner/group/mode."""
+    write_target, orig_mode, orig_uid, orig_gid = await _resolve_write_target_and_mode(
+        sftp, norm_path
+    )
+
+    # When editing a group-writable file owned by another user (e.g. root:docker),
+    # replacing the inode via posix_rename would change ownership to the SSH user.
+    # Write in-place to preserve original inode uid/gid/ACLs (SQLite backup is already saved).
+    if (
+        orig_uid is not None
+        and identity is not None
+        and identity.uid is not None
+        and identity.uid != 0
+        and orig_uid != identity.uid
+    ):
+        total_written = 0
+        async with sftp.open(write_target, "wb") as remote_f:  # type: ignore[attr-defined]
+            async for chunk in chunks:
+                if chunk:
+                    await remote_f.write(chunk)
+                    total_written += len(chunk)
+        return total_written
+
     parent_dir = posixpath.dirname(write_target) or "/"
     base_name = posixpath.basename(write_target) or "file"
     tmp_path = posixpath.join(parent_dir, f".{base_name}.labops.{uuid.uuid4().hex[:8]}.tmp")
@@ -384,6 +435,16 @@ async def _atomic_write_chunks(
         if orig_mode is not None:
             with contextlib.suppress(asyncssh.SFTPOpUnsupported, AttributeError):
                 await sftp.chmod(tmp_path, orig_mode)  # type: ignore[attr-defined]
+
+        if (
+            orig_gid is not None
+            and identity is not None
+            and orig_gid in identity.gids
+        ):
+            with contextlib.suppress(
+                asyncssh.SFTPError, asyncssh.SFTPOpUnsupported, AttributeError
+            ):
+                await sftp.chown(tmp_path, -1, orig_gid)  # type: ignore[attr-defined]
 
         try:
             await sftp.posix_rename(tmp_path, write_target)  # type: ignore[attr-defined]
@@ -555,6 +616,7 @@ async def write_remote_file(
 
     try:
         async with ssh_pool.lease(host) as conn:
+            identity = await get_remote_identity(conn, host)
             async with conn.start_sftp_client() as sftp:
                 protected_reason = await _check_protected_with_realpath(
                     sftp, norm_path, protected_rows, check_existing_target=True
@@ -583,7 +645,7 @@ async def write_remote_file(
                         await save_backup(host.id, norm_path, old_content)
 
                 await _atomic_write_chunks(
-                    sftp, norm_path, _bytes_iterator(content.encode("utf-8"))
+                    sftp, norm_path, _bytes_iterator(content.encode("utf-8")), identity=identity
                 )
     except Exception as exc:
         raise_for_ssh_error(exc, f"write '{norm_path}'")
@@ -634,6 +696,7 @@ async def rollback_backup(
 
     try:
         async with ssh_pool.lease(host) as conn:
+            identity = await get_remote_identity(conn, host)
             async with conn.start_sftp_client() as sftp:
                 protected_reason = await _check_protected_with_realpath(
                     sftp, norm_path, protected_rows, check_existing_target=True
@@ -662,7 +725,10 @@ async def rollback_backup(
                         await save_backup(host.id, norm_path, old_content)
 
                 await _atomic_write_chunks(
-                    sftp, norm_path, _bytes_iterator(backup_content.encode("utf-8"))
+                    sftp,
+                    norm_path,
+                    _bytes_iterator(backup_content.encode("utf-8")),
+                    identity=identity,
                 )
     except Exception as exc:
         raise_for_ssh_error(exc, f"rollback '{norm_path}'")
@@ -671,6 +737,124 @@ async def rollback_backup(
         username, "file.rollback", f"{host.name}:{norm_path}", f"backup_id={backup_id}"
     )
     return {"ok": True, "path": norm_path, "content": backup_content}
+
+
+async def preview_backup_diff(host: HostConfig, backup_id: int) -> DiffResponse:
+    """Return a unified diff showing what restoring backup_id would change on the remote host."""
+    async with get_db() as db:
+        cursor = await db.execute(
+            "SELECT id, path, content FROM file_backups WHERE id = ? AND host_id = ?",
+            (backup_id, host.id),
+        )
+        row = await cursor.fetchone()
+
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Backup not found")
+
+    return await preview_diff(host, str(row["path"]), str(row["content"]))
+
+
+async def create_remote_file(
+    host: HostConfig, path: str, content: str, username: str = "system"
+) -> dict[str, object]:
+    """Create a new regular file on the remote host via SFTP (rejecting existing or protected)."""
+    _check_editable_content_size(content, "create")
+    norm_path = normalize_posix_path(path)
+    if norm_path == "/" or posixpath.basename(norm_path) in ("", ".", ".."):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid file path")
+
+    protected_rows = await get_protected_rows()
+    direct_reason = match_protected_path(norm_path, protected_rows)
+    if direct_reason:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"File creation blocked on protected path: {direct_reason}",
+        )
+
+    try:
+        async with ssh_pool.lease(host) as conn:
+            identity = await get_remote_identity(conn, host)
+            async with conn.start_sftp_client() as sftp:
+                protected_reason = await _check_protected_with_realpath(
+                    sftp, norm_path, protected_rows, check_existing_target=False
+                )
+                if protected_reason:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"File creation blocked on protected path: {protected_reason}",
+                    )
+                exists = True
+                try:
+                    await sftp.lstat(norm_path)
+                except asyncssh.SFTPNoSuchFile:
+                    exists = False
+                if exists:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Path already exists: {norm_path}",
+                    )
+                await _atomic_write_chunks(
+                    sftp, norm_path, _bytes_iterator(content.encode("utf-8")), identity=identity
+                )
+    except Exception as exc:
+        raise_for_ssh_error(exc, f"create '{norm_path}'")
+
+    await record_audit(username, "file.create", f"{host.name}:{norm_path}")
+    return {"ok": True, "path": norm_path}
+
+
+async def rename_remote_path(
+    host: HostConfig, old_path: str, new_path: str, username: str = "system"
+) -> dict[str, object]:
+    """Rename or move a file/directory via SFTP with protection checks on source and target."""
+    norm_old = normalize_posix_path(old_path)
+    norm_new = normalize_posix_path(new_path)
+    if norm_old == "/" or norm_new == "/" or norm_old == norm_new:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid source or destination path",
+        )
+
+    protected_rows = await get_protected_rows()
+    for label, candidate in (("source", norm_old), ("destination", norm_new)):
+        direct_reason = match_protected_path(candidate, protected_rows)
+        if direct_reason:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Rename blocked on protected {label} path: {direct_reason}",
+            )
+
+    try:
+        async with ssh_pool.lease(host) as conn:
+            async with conn.start_sftp_client() as sftp:
+                for label, candidate in (("source", norm_old), ("destination", norm_new)):
+                    reason = await _check_protected_with_realpath(
+                        sftp, candidate, protected_rows, check_existing_target=False
+                    )
+                    if reason:
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail=f"Rename blocked on protected {label} path: {reason}",
+                        )
+                dest_exists = True
+                try:
+                    await sftp.lstat(norm_new)
+                except asyncssh.SFTPNoSuchFile:
+                    dest_exists = False
+                if dest_exists:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Destination already exists: {norm_new}",
+                    )
+                try:
+                    await sftp.posix_rename(norm_old, norm_new)
+                except (asyncssh.SFTPOpUnsupported, AttributeError):
+                    await sftp.rename(norm_old, norm_new)
+    except Exception as exc:
+        raise_for_ssh_error(exc, f"rename '{norm_old}'")
+
+    await record_audit(username, "file.rename", f"{host.name}:{norm_old}", f"-> {norm_new}")
+    return {"ok": True, "old_path": norm_old, "new_path": norm_new}
 
 
 async def open_download_stream(

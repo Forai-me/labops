@@ -62,6 +62,23 @@ type TabKey =
   | "system"
   | "settings";
 
+const VALID_TABS: ReadonlySet<TabKey> = new Set([
+  "dashboard",
+  "files",
+  "docker",
+  "proxmox",
+  "terminal",
+  "gpio",
+  "system",
+  "settings",
+]);
+
+function readTabFromHash(): TabKey {
+  if (typeof window === "undefined") return "dashboard";
+  const raw = window.location.hash.replace(/^#\/?/, "").trim().toLowerCase() as TabKey;
+  return VALID_TABS.has(raw) ? raw : "dashboard";
+}
+
 const MOBILE_PRIMARY_TABS: ReadonlySet<TabKey> = new Set([
   "dashboard",
   "files",
@@ -72,7 +89,7 @@ const MOBILE_PRIMARY_TABS: ReadonlySet<TabKey> = new Set([
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [activeTab, setActiveTab] = useState<TabKey>("dashboard");
+  const [activeTab, setActiveTab] = useState<TabKey>(() => readTabFromHash());
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>("hosts");
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [hosts, setHosts] = useState<Host[]>([]);
@@ -83,9 +100,12 @@ export default function App() {
   const terminalSeqRef = useRef(0);
   const [fileRequest, setFileRequest] = useState<FileOpenRequest | null>(null);
   const fileSeqRef = useRef(0);
-  const [visitedTabs, setVisitedTabs] = useState<{ files: boolean; terminal: boolean }>({
-    files: false,
-    terminal: false,
+  const [visitedTabs, setVisitedTabs] = useState<{ files: boolean; terminal: boolean }>(() => {
+    const initial = readTabFromHash();
+    return {
+      files: initial === "files",
+      terminal: initial === "terminal",
+    };
   });
   const [mobileHeaderSlot, setMobileHeaderSlot] = useState<HTMLDivElement | null>(null);
   const mobileSheetRef = useRef<HTMLDivElement | null>(null);
@@ -176,7 +196,36 @@ export default function App() {
     } else if (tab === "terminal") {
       setVisitedTabs((prev) => (prev.terminal ? prev : { ...prev, terminal: true }));
     }
+    if (typeof window !== "undefined") {
+      const targetHash = `#${tab}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState(null, "", targetHash);
+      }
+    }
   }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = readTabFromHash();
+      setActiveTab(next);
+      setMobileMoreOpen(false);
+      if (next === "files") {
+        setVisitedTabs((prev) => (prev.files ? prev : { ...prev, files: true }));
+      } else if (next === "terminal") {
+        setVisitedTabs((prev) => (prev.terminal ? prev : { ...prev, terminal: true }));
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  const handleOpenHostTab = useCallback(
+    (hostId: number, tab: "docker" | "proxmox" | "files" | "gpio") => {
+      setSelectedHostId(hostId);
+      navigateToTab(tab);
+    },
+    [navigateToTab, setSelectedHostId]
+  );
 
   const goToSettingsHosts = useCallback(() => {
     setSettingsSubTab("hosts");
@@ -369,6 +418,7 @@ export default function App() {
           <DashboardView
             hosts={hosts}
             onOpenTerminal={handleOpenTerminal}
+            onOpenHostTab={handleOpenHostTab}
             onGoToSettings={goToSettingsHosts}
           />
         )}

@@ -24,24 +24,34 @@ import {
 import {
   ArrowLeft,
   ArrowUp,
+  Bookmark,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Download,
+  Eye,
+  FilePlus,
   History,
   Home,
   Loader2,
+  Pencil,
   Upload,
   WrapText,
 } from "lucide-react";
 import {
+  apiCreateBookmark,
   apiCreateDir,
+  apiCreateFile,
+  apiDeleteBookmark,
   apiDeleteFile,
   apiGetHomeDir,
   apiListBackups,
+  apiListBookmarks,
   apiListFiles,
+  apiPreviewBackupDiff,
   apiPreviewDiff,
   apiReadFile,
+  apiRenamePath,
   apiRollbackBackup,
   apiUploadFile,
   apiValidateConfig,
@@ -49,7 +59,7 @@ import {
   isAbortError,
 } from "../api";
 import { useTheme } from "../hooks/useTheme";
-import type { DiffResponse, FileBackup, FileEntry, Host } from "../types";
+import type { DiffResponse, FileBackup, FileBookmark, FileEntry, Host } from "../types";
 import {
   getLanguageExtensions,
   getLanguageLabel,
@@ -58,7 +68,7 @@ import {
 } from "../utils/editorConfig";
 import { formatUtcToLocal } from "../utils/time";
 import { FilesIcon, SftpItemIcon } from "./LabIcons";
-import { Modal } from "./Modal";
+import { ConfirmDialog, Modal } from "./Modal";
 
 export interface FileOpenRequest {
   hostId: number;
@@ -176,6 +186,25 @@ export function FilesView({
   const [rollingBackId, setRollingBackId] = useState<number | null>(null);
   const [confirmProtectedRollback, setConfirmProtectedRollback] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
+  const [backupDiffPreview, setBackupDiffPreview] = useState<{
+    backupId: number;
+    diff: DiffResponse;
+  } | null>(null);
+  const [loadingBackupDiffId, setLoadingBackupDiffId] = useState<number | null>(null);
+
+  // Bookmarks & modal dialogs (replacing native prompt/confirm)
+  const [bookmarks, setBookmarks] = useState<FileBookmark[]>([]);
+  const [pathModal, setPathModal] = useState<{
+    mode: "mkdir" | "newfile" | "rename";
+    baseDir: string;
+    oldPath?: string;
+    value: string;
+    busy?: boolean;
+    error?: string | null;
+  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FileEntry | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [closeDirtyTabTarget, setCloseDirtyTabTarget] = useState<EditorTab | null>(null);
 
   // Refs for cancellation & stable shortcuts
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -272,6 +301,11 @@ export function FilesView({
           setSelectedDirPath(norm);
           setPathInput(norm);
           setExpandedDirs({});
+          try {
+            window.localStorage.setItem(`labops.lastDir.${hostId}`, norm);
+          } catch {
+            // ignore storage errors
+          }
         }
         return true;
       } catch (err) {
@@ -297,22 +331,76 @@ export function FilesView({
     [hostId]
   );
 
-  // Reset tree state when selected host changes (preserving open editor tabs across hosts)
+  // Reset tree state when selected host changes: open last visited dir or home (~), and load bookmarks
   useEffect(() => {
     hostEpochRef.current += 1;
+    const epoch = hostEpochRef.current;
     abortAllTreeRequests();
     setDirCache({});
     setExpandedDirs({});
     setLoadingDirs({});
     setHomeLoading(false);
     setDirError(null);
-    setRootPath("/");
-    setSelectedDirPath("/");
-    setPathInput("/");
+    setBookmarks([]);
 
-    if (hostId) {
-      void fetchDirectory("/", { setAsRoot: true });
+    if (!hostId) {
+      setRootPath("/");
+      setSelectedDirPath("/");
+      setPathInput("/");
+      return;
     }
+
+    const bmController = new AbortController();
+    apiListBookmarks(hostId, bmController.signal)
+      .then((list) => {
+        if (!bmController.signal.aborted && hostEpochRef.current === epoch) {
+          setBookmarks(list);
+        }
+      })
+      .catch(() => {
+        // Ignore bookmark load errors
+      });
+
+    let remembered = "";
+    try {
+      remembered = window.localStorage.getItem(`labops.lastDir.${hostId}`) || "";
+    } catch {
+      remembered = "";
+    }
+
+    if (remembered) {
+      setRootPath(remembered);
+      setSelectedDirPath(remembered);
+      setPathInput(remembered);
+      void fetchDirectory(remembered, { setAsRoot: true }).then((ok) => {
+        if (!ok && hostEpochRef.current === epoch) {
+          void fetchDirectory("/", { setAsRoot: true });
+        }
+      });
+    } else {
+      const homeCtrl = new AbortController();
+      homeAbortRef.current = homeCtrl;
+      setHomeLoading(true);
+      apiGetHomeDir(hostId, homeCtrl.signal)
+        .then((res) => {
+          if (homeCtrl.signal.aborted || hostEpochRef.current !== epoch) return;
+          void fetchDirectory(res.path || "/", { setAsRoot: true });
+        })
+        .catch(() => {
+          if (homeCtrl.signal.aborted || hostEpochRef.current !== epoch) return;
+          void fetchDirectory("/", { setAsRoot: true });
+        })
+        .finally(() => {
+          if (homeAbortRef.current === homeCtrl) {
+            homeAbortRef.current = null;
+            setHomeLoading(false);
+          }
+        });
+    }
+
+    return () => {
+      bmController.abort();
+    };
   }, [hostId, abortAllTreeRequests, fetchDirectory]);
 
   const navigateToRoot = useCallback(
@@ -450,12 +538,8 @@ export function FilesView({
     [hostId, hosts, tabs]
   );
 
-  const closeTab = useCallback(
+  const removeTabNow = useCallback(
     (tab: EditorTab) => {
-      if (isTabDirty(tab)) {
-        const ok = window.confirm(`Discard unsaved changes to ${tab.name}?`);
-        if (!ok) return;
-      }
       setTabs((prev) => {
         const idx = prev.findIndex((t) => t.id === tab.id);
         const next = prev.filter((t) => t.id !== tab.id);
@@ -470,6 +554,17 @@ export function FilesView({
       setSaveMessage(null);
     },
     [activeTabId]
+  );
+
+  const closeTab = useCallback(
+    (tab: EditorTab) => {
+      if (isTabDirty(tab)) {
+        setCloseDirtyTabTarget(tab);
+        return;
+      }
+      removeTabNow(tab);
+    },
+    [removeTabNow]
   );
 
   // Open requested file when navigated from another view (e.g. Docker Compose Edit)
@@ -623,6 +718,7 @@ export function FilesView({
       if (controller.signal.aborted) return;
       setBackups(list);
       setConfirmProtectedRollback(false);
+      setBackupDiffPreview(null);
       setBackupsOpen(true);
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
@@ -668,27 +764,145 @@ export function FilesView({
     }
   }
 
-  async function handleMkdir() {
-    if (!hostId) return;
-    const baseDir = selectedDirPath || rootPath;
-    const name = window.prompt(`New folder name inside ${baseDir}:`);
-    if (!name?.trim()) return;
-    const target = baseDir === "/" ? `/${name.trim()}` : `${baseDir}/${name.trim()}`;
-    setDirError(null);
+  async function handlePreviewBackupDiff(backupId: number) {
+    if (!activeTab) return;
+    if (backupDiffPreview?.backupId === backupId) {
+      setBackupDiffPreview(null);
+      return;
+    }
+    setLoadingBackupDiffId(backupId);
+    setBackupError(null);
     try {
-      await apiCreateDir(hostId, target);
-      if (baseDir !== rootPath) {
-        setExpandedDirs((prev) => ({ ...prev, [baseDir]: true }));
-      }
-      await fetchDirectory(baseDir);
+      const diff = await apiPreviewBackupDiff(activeTab.hostId, backupId);
+      setBackupDiffPreview({ backupId, diff });
     } catch (err) {
-      setDirError(err instanceof Error ? err.message : "Failed to create folder");
+      setBackupError(err instanceof Error ? err.message : "Failed to load backup diff");
+    } finally {
+      setLoadingBackupDiffId(null);
     }
   }
 
-  async function handleDelete(entry: FileEntry) {
+  function openMkdirModal() {
+    if (!hostId) return;
+    const baseDir = selectedDirPath || rootPath;
+    setPathModal({ mode: "mkdir", baseDir, value: "", error: null });
+  }
+
+  function openNewFileModal() {
+    if (!hostId) return;
+    const baseDir = selectedDirPath || rootPath;
+    setPathModal({ mode: "newfile", baseDir, value: "", error: null });
+  }
+
+  function openRenameModal(entry: FileEntry) {
     if (!hostId || isItemReadOnly(entry)) return;
-    if (!window.confirm(`Delete ${entry.path}?`)) return;
+    setPathModal({
+      mode: "rename",
+      baseDir: parentDir(entry.path),
+      oldPath: entry.path,
+      value: entry.name,
+      error: null,
+    });
+  }
+
+  async function handleSubmitPathModal() {
+    if (!pathModal || !hostId) return;
+    const trimmed = pathModal.value.trim();
+    if (!trimmed) return;
+    setPathModal((prev) => (prev ? { ...prev, busy: true, error: null } : null));
+    try {
+      const target =
+        trimmed.startsWith("/")
+          ? normalizePathInput(trimmed)
+          : pathModal.baseDir === "/"
+            ? `/${trimmed}`
+            : `${pathModal.baseDir}/${trimmed}`;
+
+      if (pathModal.mode === "mkdir") {
+        await apiCreateDir(hostId, target);
+        if (pathModal.baseDir !== rootPath) {
+          setExpandedDirs((prev) => ({ ...prev, [pathModal.baseDir]: true }));
+        }
+        await fetchDirectory(pathModal.baseDir);
+        setPathModal(null);
+      } else if (pathModal.mode === "newfile") {
+        const res = await apiCreateFile(hostId, target, "");
+        if (pathModal.baseDir !== rootPath) {
+          setExpandedDirs((prev) => ({ ...prev, [pathModal.baseDir]: true }));
+        }
+        await fetchDirectory(pathModal.baseDir);
+        setPathModal(null);
+        await openFileTab({
+          name: getBaseName(res.path),
+          path: res.path,
+          is_dir: false,
+          size: 0,
+          mtime: 0,
+          permissions: "-rw-r--r--",
+        });
+      } else if (pathModal.mode === "rename" && pathModal.oldPath) {
+        const res = await apiRenamePath(hostId, pathModal.oldPath, target);
+        const oldTabId = makeTabId(hostId, pathModal.oldPath);
+        const newTabId = makeTabId(hostId, res.new_path);
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === oldTabId
+              ? { ...t, id: newTabId, path: res.new_path, name: getBaseName(res.new_path) }
+              : t
+          )
+        );
+        if (activeTabId === oldTabId) setActiveTabId(newTabId);
+        await fetchDirectory(pathModal.baseDir);
+        const destParent = parentDir(res.new_path);
+        if (destParent !== pathModal.baseDir) {
+          await fetchDirectory(destParent);
+        }
+        setPathModal(null);
+      }
+    } catch (err) {
+      setPathModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              busy: false,
+              error: err instanceof Error ? err.message : "Operation failed",
+            }
+          : null
+      );
+    }
+  }
+
+  async function handleToggleBookmark() {
+    if (!hostId) return;
+    const current = normalizePathInput(rootPath);
+    const existing = bookmarks.find((b) => b.path === current);
+    setDirError(null);
+    try {
+      if (existing) {
+        await apiDeleteBookmark(hostId, existing.id);
+        setBookmarks((prev) => prev.filter((b) => b.id !== existing.id));
+      } else {
+        const created = await apiCreateBookmark(hostId, current);
+        setBookmarks((prev) => [...prev, created].sort((a, b) => a.path.localeCompare(b.path)));
+      }
+    } catch (err) {
+      setDirError(err instanceof Error ? err.message : "Failed to update bookmark");
+    }
+  }
+
+  async function handleRemoveBookmark(bm: FileBookmark) {
+    if (!hostId) return;
+    try {
+      await apiDeleteBookmark(hostId, bm.id);
+      setBookmarks((prev) => prev.filter((b) => b.id !== bm.id));
+    } catch (err) {
+      setDirError(err instanceof Error ? err.message : "Failed to remove bookmark");
+    }
+  }
+
+  async function executeDelete(entry: FileEntry) {
+    if (!hostId || isItemReadOnly(entry)) return;
+    setDeleting(true);
     setDirError(null);
     try {
       await apiDeleteFile(hostId, entry.path);
@@ -714,8 +928,12 @@ export function FilesView({
           setPathInput(parent);
         }
       }
+      setDeleteTarget(null);
     } catch (err) {
       setDirError(err instanceof Error ? err.message : "Failed to delete");
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -854,7 +1072,20 @@ export function FilesView({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  void handleDelete(entry);
+                  openRenameModal(entry);
+                }}
+                disabled={entryRo}
+                title={entryRo ? (entry.readonly_reason ?? "Read-Only (root)") : "Rename / Move"}
+                aria-label={entryRo ? `${entry.name} is read-only` : `Rename ${entry.name}`}
+                className="rounded p-2 md:p-1 text-slate-500 hover:text-cyan-700 dark:hover:text-cyan-300 disabled:opacity-30 disabled:cursor-not-allowed md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
+              >
+                <Pencil className="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDeleteTarget(entry);
                 }}
                 disabled={entryRo}
                 title={entryRo ? (entry.readonly_reason ?? "Read-Only (root)") : "Delete"}
@@ -973,7 +1204,17 @@ export function FilesView({
 
         <button
           type="button"
-          onClick={() => void handleMkdir()}
+          onClick={openNewFileModal}
+          title={`New file in ${selectedDirPath || rootPath}`}
+          aria-label="Create new file"
+          className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] md:min-h-0 md:min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800 hover:text-cyan-700 dark:hover:text-cyan-300"
+        >
+          <FilePlus className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          onClick={openMkdirModal}
           title={`New folder in ${selectedDirPath || rootPath}`}
           aria-label="Create new folder"
           className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] md:min-h-0 md:min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-300/70 dark:hover:bg-slate-800"
@@ -1033,22 +1274,77 @@ export function FilesView({
             </button>
           )}
 
-          <div className="flex items-center justify-between border-b border-slate-300/90 dark:border-slate-800/80 bg-slate-200/70 dark:bg-slate-900/40 px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="flex items-center justify-between gap-1 border-b border-slate-300/90 dark:border-slate-800/80 bg-slate-200/70 dark:bg-slate-900/40 px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
             <span className="font-mono truncate" title={rootPath}>
               {rootPath}
             </span>
-            {rootPath !== "/" && (
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => void navigateToRoot("/")}
-                className="ml-2 shrink-0 text-slate-500 hover:text-cyan-700 dark:hover:text-cyan-300"
-                title="Jump to root /"
-                aria-label="Jump to root directory"
+                onClick={() => void handleToggleBookmark()}
+                title={
+                  bookmarks.some((b) => b.path === normalizePathInput(rootPath))
+                    ? "Remove bookmark"
+                    : "Pin folder as bookmark"
+                }
+                aria-label="Toggle folder bookmark"
+                className={`rounded p-0.5 transition ${
+                  bookmarks.some((b) => b.path === normalizePathInput(rootPath))
+                    ? "text-amber-600 dark:text-amber-400"
+                    : "text-slate-400 hover:text-amber-600 dark:hover:text-amber-400"
+                }`}
               >
-                /
+                <Bookmark
+                  className="h-3.5 w-3.5"
+                  fill={
+                    bookmarks.some((b) => b.path === normalizePathInput(rootPath))
+                      ? "currentColor"
+                      : "none"
+                  }
+                  aria-hidden="true"
+                />
               </button>
-            )}
+              {rootPath !== "/" && (
+                <button
+                  type="button"
+                  onClick={() => void navigateToRoot("/")}
+                  className="text-slate-500 hover:text-cyan-700 dark:hover:text-cyan-300"
+                  title="Jump to root /"
+                  aria-label="Jump to root directory"
+                >
+                  /
+                </button>
+              )}
+            </div>
           </div>
+
+          {bookmarks.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1 border-b border-slate-300/80 dark:border-slate-800/80 bg-slate-100/80 dark:bg-slate-900/60 px-2.5 py-1.5">
+              {bookmarks.map((bm) => (
+                <span
+                  key={bm.id}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-200/70 dark:bg-slate-950 px-1.5 py-0.5 text-[10px] font-mono text-slate-700 dark:text-slate-300 max-w-full"
+                >
+                  <button
+                    type="button"
+                    onClick={() => void navigateToRoot(bm.path)}
+                    title={bm.path}
+                    className="truncate max-w-[140px] hover:text-cyan-700 dark:hover:text-cyan-300"
+                  >
+                    {bm.label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRemoveBookmark(bm)}
+                    aria-label={`Remove bookmark ${bm.label}`}
+                    className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                  >
+                    <FluentCancel className="h-2.5 w-2.5" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
 
           <div className="flex-1 overflow-y-auto">
             {isRootLoading && !(dirCache[rootPath]?.length) ? (
@@ -1437,8 +1733,9 @@ export function FilesView({
           setBackupsOpen(false);
           setBackupError(null);
           setConfirmProtectedRollback(false);
+          setBackupDiffPreview(null);
         }}
-        maxWidthClass="max-w-md"
+        maxWidthClass="max-w-xl"
       >
         <div className="p-3 space-y-2">
           {activeTab?.protectedReason && backups.length > 0 && (
@@ -1465,40 +1762,199 @@ export function FilesView({
               No backups yet for this file. Backups are created automatically on save.
             </p>
           ) : (
-            backups.map((b) => (
-              <div
-                key={b.id}
-                className="flex items-center justify-between rounded-xl border border-slate-300/90 dark:border-slate-800 bg-slate-200/60 dark:bg-slate-950 px-3 py-2 text-xs"
-              >
-                <div>
-                  <div className="text-slate-900 dark:text-white font-medium" title={b.created_at}>
-                    {formatUtcToLocal(b.created_at)}
-                  </div>
-                  <div className="text-slate-500 dark:text-slate-400">{b.size} bytes</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleRollback(b.id)}
-                  disabled={
-                    activeTab?.isReadOnly ||
-                    rollingBackId === b.id ||
-                    Boolean(activeTab?.protectedReason && !confirmProtectedRollback)
-                  }
-                  title={
-                    activeTab?.isReadOnly
-                      ? (activeTab.readonlyReason ?? "Read-Only (root)")
-                      : "Restore this backup"
-                  }
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-200 dark:bg-slate-800 px-2.5 py-1 text-xs text-cyan-700 dark:text-cyan-300 hover:bg-cyan-600 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+            backups.map((b) => {
+              const isPreviewOpen = backupDiffPreview?.backupId === b.id;
+              return (
+                <div
+                  key={b.id}
+                  className="rounded-xl border border-slate-300/90 dark:border-slate-800 bg-slate-200/60 dark:bg-slate-950 overflow-hidden text-xs"
                 >
-                  <FluentDebugRestart className="h-3.5 w-3.5" aria-hidden="true" />
-                  {rollingBackId === b.id ? "Restoring..." : "Restore"}
-                </button>
-              </div>
-            ))
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <div>
+                      <div className="text-slate-900 dark:text-white font-medium" title={b.created_at}>
+                        {formatUtcToLocal(b.created_at)}
+                      </div>
+                      <div className="text-slate-500 dark:text-slate-400">{b.size} bytes</div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handlePreviewBackupDiff(b.id)}
+                        disabled={loadingBackupDiffId === b.id}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-40 transition"
+                      >
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        {loadingBackupDiffId === b.id ? "..." : isPreviewOpen ? "Hide" : "Diff"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRollback(b.id)}
+                        disabled={
+                          activeTab?.isReadOnly ||
+                          rollingBackId === b.id ||
+                          Boolean(activeTab?.protectedReason && !confirmProtectedRollback)
+                        }
+                        title={
+                          activeTab?.isReadOnly
+                            ? (activeTab.readonlyReason ?? "Read-Only (root)")
+                            : "Restore this backup"
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-slate-200 dark:bg-slate-800 px-2.5 py-1 text-xs text-cyan-700 dark:text-cyan-300 hover:bg-cyan-600 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+                      >
+                        <FluentDebugRestart className="h-3.5 w-3.5" aria-hidden="true" />
+                        {rollingBackId === b.id ? "Restoring..." : "Restore"}
+                      </button>
+                    </div>
+                  </div>
+                  {isPreviewOpen && backupDiffPreview && (
+                    <div className="border-t border-slate-300/80 dark:border-slate-800 p-2.5 font-mono text-[11px] max-h-56 overflow-auto bg-slate-100 dark:bg-slate-900">
+                      {backupDiffPreview.diff.has_changes ? (
+                        backupDiffPreview.diff.diff.split("\n").map((line, i) => (
+                          <div
+                            key={i}
+                            className={
+                              line.startsWith("+") && !line.startsWith("+++")
+                                ? "bg-emerald-100/80 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300 whitespace-pre-wrap"
+                                : line.startsWith("-") && !line.startsWith("---")
+                                  ? "bg-rose-100/80 text-rose-900 dark:bg-rose-950/60 dark:text-rose-300 whitespace-pre-wrap"
+                                  : "text-slate-600 dark:text-slate-400 whitespace-pre-wrap"
+                            }
+                          >
+                            {line || " "}
+                          </div>
+                        ))
+                      ) : (
+                        <span className="text-slate-500">Identical to current remote file.</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
       </Modal>
+
+      {/* New File / New Folder / Rename Modal */}
+      <Modal
+        open={pathModal !== null}
+        title={
+          pathModal?.mode === "mkdir"
+            ? "New Folder"
+            : pathModal?.mode === "newfile"
+              ? "New File"
+              : "Rename / Move"
+        }
+        onClose={() => {
+          if (pathModal?.busy) return;
+          setPathModal(null);
+        }}
+        maxWidthClass="max-w-md"
+      >
+        {pathModal && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSubmitPathModal();
+            }}
+            className="p-4 space-y-3 text-xs"
+          >
+            <div className="text-slate-500 dark:text-slate-400 font-mono truncate">
+              {pathModal.mode === "rename" ? pathModal.oldPath : `Inside ${pathModal.baseDir}`}
+            </div>
+            <input
+              autoFocus
+              value={pathModal.value}
+              onChange={(e) =>
+                setPathModal((prev) => (prev ? { ...prev, value: e.target.value } : null))
+              }
+              placeholder={
+                pathModal.mode === "mkdir"
+                  ? "folder-name"
+                  : pathModal.mode === "newfile"
+                    ? "docker-compose.yml"
+                    : "new-name or /full/path"
+              }
+              required
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/60 dark:bg-slate-950 px-3 py-2 font-mono text-xs text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
+            />
+            {pathModal.error && (
+              <div className="rounded-lg border border-rose-300 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/50 px-2.5 py-1.5 text-rose-700 dark:text-rose-300">
+                {pathModal.error}
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={pathModal.busy}
+                onClick={() => setPathModal(null)}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={pathModal.busy}
+                className="rounded-lg bg-cyan-600 px-4 py-1.5 font-medium text-white hover:bg-cyan-500 disabled:opacity-50"
+              >
+                {pathModal.busy
+                  ? "Working..."
+                  : pathModal.mode === "rename"
+                    ? "Rename"
+                    : "Create"}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete item?"
+        message={
+          deleteTarget ? (
+            <>
+              Permanently delete{" "}
+              <span className="font-mono font-semibold text-slate-900 dark:text-cyan-300">
+                {deleteTarget.path}
+              </span>
+              ?
+            </>
+          ) : null
+        }
+        confirmLabel="Delete"
+        variant="danger"
+        busy={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) void executeDelete(deleteTarget);
+        }}
+      />
+
+      <ConfirmDialog
+        open={closeDirtyTabTarget !== null}
+        title="Discard unsaved changes?"
+        message={
+          closeDirtyTabTarget ? (
+            <>
+              Close{" "}
+              <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                {closeDirtyTabTarget.name}
+              </span>{" "}
+              without saving your changes?
+            </>
+          ) : null
+        }
+        confirmLabel="Discard"
+        variant="warning"
+        onCancel={() => setCloseDirtyTabTarget(null)}
+        onConfirm={() => {
+          if (closeDirtyTabTarget) {
+            removeTabNow(closeDirtyTabTarget);
+            setCloseDirtyTabTarget(null);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -138,12 +138,12 @@
 
 ## v0.5.5 — Daily UX Polish (редактор, Docker, терминал и онбординг SSH)
 
-> Плановый UX-релиз перед `v0.6.0`: закрытие ежедневного трения в файлах, стеках, терминале и первичной настройке нод.
+> Реализованный UX-релиз перед `v0.6.0`: закрытие ежедневного трения в файлах, стеках, терминале и первичной настройке нод.
 
-- [ ] **Проводник и бэкапы (`FilesView.tsx`, `file_service.py`):** кнопки `New File`, `Rename / Move`, старт с домашней папки `~` (или последнего пути хоста), закреплённые папки (Bookmarks per host), предпросмотр Diff в модалке `File Backups`, замена оставшихся нативных `window.prompt`/`window.confirm` на `<Modal>` и аккуратное сохранение группы/владельца при правке group-writable файлов.
-- [ ] **Docker и System (`DockerView.tsx`, `SystemView.tsx`, `system_ops.py`):** вывод кнопок `Up (Apply)` и `Down` для Compose-стеков (плюс предупреждение при действиях над самим `labops`/`caddy` и поддержка multi-file стеков), поиск и фильтр контейнеров, `sudo -n` fallback для `journalctl`, просмотр `systemd timers` и исправление вывода `read_cron`.
-- [ ] **Терминал и навигация (`TerminalView.tsx`, `App.tsx`, `DashboardView.tsx`):** кнопка `Reconnect` в закрывшейся вкладке с сохранением вывода, очистка вкладок удалённого хоста, синхронизация активного раздела с URL-хэшем (`#docker`, `#files`), автообновление `Nodes` (`Off / 15s / 30s`) с цветовыми порогами и отображением всех примонтированных дисков / ZFS.
-- [ ] **Быстрый онбординг SSH (`Settings → Hosts`, `ssh_service.py`):** автогенерация `/data/ssh/id_ed25519` при первом старте и карточка с публичным ключом панели + кнопкой **Test Connection** в настройках, а также кнопка «Sign out all sessions» (`session_epoch`) и Recovery Codes для 2FA.
+- [x] **Проводник и бэкапы (`FilesView.tsx`, `file_service.py`, `db.py`):** кнопки `New File`, `Rename / Move`, старт с домашней папки `~` (или последнего пути хоста), закреплённые папки (`file_bookmarks`, миграция `user_version = 4`), предпросмотр Diff в модалке `File Backups`, замена всех нативных `window.prompt`/`window.confirm` на `<Modal>` / `<ConfirmDialog>` и сохранение владельца/группы при правке group-writable файлов.
+- [x] **Docker и System (`DockerView.tsx`, `SystemView.tsx`, `docker_ops.py`, `system_ops.py`):** кнопки `Up (Apply)` и `Down` для Compose-стеков (плюс предупреждение при действиях над `labops`/`caddy` и поддержка multi-file стеков), поиск и фильтр контейнеров, `sudo -n` fallback для `journalctl`, вкладка `Timers` (`systemctl list-timers`) и фикс вывода `read_cron`.
+- [x] **Терминал и навигация (`TerminalView.tsx`, `App.tsx`, `DashboardView.tsx`):** кнопка `Reconnect` в закрывшейся вкладке с сохранением буфера `xterm.js`, очистка вкладок удалённого хоста, синхронизация активного раздела с URL-хэшем (`#docker`, `#files`), автообновление `Nodes` (`Off / 15s / 30s`) с цветовыми порогами, кликабельными бейджами и отображением всех примонтированных дисков / ZFS-пулов.
+- [x] **Быстрый онбординг SSH, сессии и релизы (`Settings → Hosts`, `SecurityTab.tsx`, `ssh_service.py`, `release.yml`):** автогенерация `/data/ssh/id_ed25519` при первом старте и карточка с публичным ключом панели (`Copy authorized_keys cmd`) + кнопкой **Test SSH** в настройках, кнопка «Sign Out All Other Sessions» (`session_epoch`), 8 одноразовых Recovery Codes для 2FA и автосоздание GitHub Release в `.github/workflows/release.yml`.
 
 ---
 

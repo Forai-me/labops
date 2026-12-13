@@ -7,7 +7,7 @@ import {
   FluentSymbolFile,
   FluentSync,
 } from "@react-symbols/icons/fluent";
-import { ArrowDownToLine, ExternalLink, FileCode2, Layers } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ExternalLink, FileCode2, Layers } from "lucide-react";
 import {
   apiContainerAction,
   apiContainerLogs,
@@ -28,6 +28,18 @@ interface DockerViewProps {
 }
 
 type DockerSubTab = "containers" | "stacks";
+type ContainerStateFilter = "all" | "running" | "stopped";
+
+function isCriticalConsoleTarget(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    lower === "labops" ||
+    lower.includes("labops") ||
+    lower === "caddy" ||
+    lower === "traefik" ||
+    lower === "nginx-proxy"
+  );
+}
 
 export function DockerView({
   hosts,
@@ -46,6 +58,8 @@ export function DockerView({
   const [subTab, setSubTab] = useState<DockerSubTab>("containers");
   const [containers, setContainers] = useState<DockerContainer[]>([]);
   const [stacks, setStacks] = useState<ComposeStack[]>([]);
+  const [containerQuery, setContainerQuery] = useState("");
+  const [stateFilter, setStateFilter] = useState<ContainerStateFilter>("all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
@@ -55,7 +69,7 @@ export function DockerView({
   } | null>(null);
   const [confirmStackAction, setConfirmStackAction] = useState<{
     stack: ComposeStack;
-    configFile: string;
+    configFiles: string[];
     action: ComposeAction;
   } | null>(null);
 
@@ -174,7 +188,7 @@ export function DockerView({
 
   async function executeStackAction(
     stack: ComposeStack,
-    configFile: string,
+    configFiles: string[],
     action: ComposeAction
   ) {
     streamAbortRef.current?.abort();
@@ -185,7 +199,8 @@ export function DockerView({
     markBusy(busyKey, true);
     setError(null);
 
-    const actionLabel = action === "pull_up" ? "pull && up -d" : action;
+    const actionLabel =
+      action === "pull_up" ? "pull && up -d" : action === "up" ? "up -d" : action;
     setLogsModal({
       title: `${stack.project} (${actionLabel})`,
       logs: "Connecting to host...\n",
@@ -197,7 +212,7 @@ export function DockerView({
       await apiRunComposeStackAction(
         hostId,
         stack.project,
-        configFile,
+        configFiles,
         action,
         (chunk) => {
           setLogsModal((prev) => {
@@ -223,6 +238,26 @@ export function DockerView({
       markBusy(busyKey, false);
     }
   }
+
+  const filteredContainers = useMemo(() => {
+    const q = containerQuery.trim().toLowerCase();
+    return containers.filter((c) => {
+      const running = c.state.toLowerCase() === "running";
+      if (stateFilter === "running" && !running) return false;
+      if (stateFilter === "stopped" && running) return false;
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.image.toLowerCase().includes(q) ||
+        (c.compose_project ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [containers, containerQuery, stateFilter]);
+
+  const runningCount = useMemo(
+    () => containers.filter((c) => c.state.toLowerCase() === "running").length,
+    [containers]
+  );
 
   if (hosts.length === 0) {
     return (
@@ -341,8 +376,45 @@ export function DockerView({
 
       {subTab === "containers" ? (
         <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="group"
+              aria-label="Filter container status"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-1"
+            >
+              {(
+                [
+                  { key: "all", label: `All (${containers.length})` },
+                  { key: "running", label: `Running (${runningCount})` },
+                  { key: "stopped", label: `Stopped (${containers.length - runningCount})` },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setStateFilter(item.key)}
+                  aria-pressed={stateFilter === item.key}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                    stateFilter === item.key
+                      ? "bg-cyan-600 text-white"
+                      : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <input
+              aria-label="Filter containers"
+              placeholder="Filter by name, image, or stack..."
+              value={containerQuery}
+              onChange={(e) => setContainerQuery(e.target.value)}
+              className="w-full sm:w-64 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60"
+            />
+          </div>
+
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {containers.map((c) => {
+            {filteredContainers.map((c) => {
               const isRunning = c.state.toLowerCase() === "running";
               const isBusy = busyIds.has(c.name);
               return (
@@ -441,9 +513,11 @@ export function DockerView({
             })}
           </div>
 
-          {!loading && containers.length === 0 && !error && (
+          {!loading && filteredContainers.length === 0 && !error && (
             <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-              No containers found on this host.
+              {containers.length === 0
+                ? "No containers found on this host."
+                : "No containers match the current filter."}
             </div>
           )}
         </>
@@ -517,7 +591,7 @@ export function DockerView({
                       className="inline-flex items-center gap-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
                     >
                       <FileCode2 className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
-                      Edit Compose
+                      Edit
                     </button>
                     <button
                       type="button"
@@ -526,7 +600,24 @@ export function DockerView({
                         primaryFile &&
                         setConfirmStackAction({
                           stack,
-                          configFile: primaryFile,
+                          configFiles: stack.config_files,
+                          action: "up",
+                        })
+                      }
+                      title="Apply compose config without pulling images (docker compose up -d)"
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-600/20 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-600/30 disabled:opacity-40 transition"
+                    >
+                      <FluentPlay className="h-3 w-3" aria-hidden="true" />
+                      Up
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!primaryFile || isBusy}
+                      onClick={() =>
+                        primaryFile &&
+                        setConfirmStackAction({
+                          stack,
+                          configFiles: stack.config_files,
                           action: "restart",
                         })
                       }
@@ -542,7 +633,24 @@ export function DockerView({
                         primaryFile &&
                         setConfirmStackAction({
                           stack,
-                          configFile: primaryFile,
+                          configFiles: stack.config_files,
+                          action: "down",
+                        })
+                      }
+                      title="Stop and remove stack containers (docker compose down)"
+                      className="inline-flex items-center gap-1 rounded-lg bg-rose-100 dark:bg-rose-600/20 px-2.5 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-600/30 disabled:opacity-40 transition"
+                    >
+                      <FluentStop className="h-3 w-3" aria-hidden="true" />
+                      Down
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!primaryFile || isBusy}
+                      onClick={() =>
+                        primaryFile &&
+                        setConfirmStackAction({
+                          stack,
+                          configFiles: stack.config_files,
                           action: "pull_up",
                         })
                       }
@@ -596,21 +704,32 @@ export function DockerView({
         title={confirmAction?.action === "stop" ? "Stop container?" : "Restart container?"}
         message={
           confirmAction ? (
-            <>
-              Are you sure you want to{" "}
-              <span className="font-semibold text-slate-900 dark:text-white">
-                {confirmAction.action}
-              </span>{" "}
-              container{" "}
-              <span className="font-mono text-slate-900 dark:text-cyan-300">
-                {confirmAction.name}
-              </span>{" "}
-              on{" "}
-              <span className="font-medium text-slate-900 dark:text-white">
-                {activeHost?.name}
-              </span>
-              ?
-            </>
+            <div className="space-y-2">
+              <p>
+                Are you sure you want to{" "}
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  {confirmAction.action}
+                </span>{" "}
+                container{" "}
+                <span className="font-mono text-slate-900 dark:text-cyan-300">
+                  {confirmAction.name}
+                </span>{" "}
+                on{" "}
+                <span className="font-medium text-slate-900 dark:text-white">
+                  {activeHost?.name}
+                </span>
+                ?
+              </p>
+              {isCriticalConsoleTarget(confirmAction.name) && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 p-2 text-[11px] text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    This container appears to be LabOps or your reverse proxy — stopping or
+                    restarting it may disconnect your console.
+                  </span>
+                </div>
+              )}
+            </div>
           ) : null
         }
         confirmLabel={confirmAction?.action === "stop" ? "Stop Container" : "Restart Container"}
@@ -630,17 +749,23 @@ export function DockerView({
         title={
           confirmStackAction?.action === "pull_up"
             ? "Pull images & redeploy stack?"
-            : "Restart Compose stack?"
+            : confirmStackAction?.action === "up"
+              ? "Apply Compose stack?"
+              : confirmStackAction?.action === "down"
+                ? "Take Compose stack down?"
+                : "Restart Compose stack?"
         }
         message={
           confirmStackAction ? (
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <p>
                 Run{" "}
                 <span className="font-mono font-semibold text-slate-900 dark:text-cyan-300">
                   {confirmStackAction.action === "pull_up"
                     ? "docker compose pull && up -d"
-                    : `docker compose ${confirmStackAction.action}`}
+                    : confirmStackAction.action === "up"
+                      ? "docker compose up -d"
+                      : `docker compose ${confirmStackAction.action}`}
                 </span>{" "}
                 for stack{" "}
                 <span className="font-semibold text-slate-900 dark:text-white">
@@ -653,20 +778,44 @@ export function DockerView({
                 ?
               </p>
               <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 break-all">
-                {confirmStackAction.configFile}
+                {confirmStackAction.configFiles.join(", ")}
               </p>
+              {(isCriticalConsoleTarget(confirmStackAction.stack.project) ||
+                confirmStackAction.stack.containers.some(isCriticalConsoleTarget)) && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 p-2 text-[11px] text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    This stack includes LabOps or your reverse proxy — recreating or stopping it
+                    from inside LabOps may terminate this connection mid-flight.
+                  </span>
+                </div>
+              )}
             </div>
           ) : null
         }
-        confirmLabel={confirmStackAction?.action === "pull_up" ? "Pull & Up" : "Restart Stack"}
-        variant={confirmStackAction?.action === "pull_up" ? "primary" : "warning"}
+        confirmLabel={
+          confirmStackAction?.action === "pull_up"
+            ? "Pull & Up"
+            : confirmStackAction?.action === "up"
+              ? "Run Up -d"
+              : confirmStackAction?.action === "down"
+                ? "Run Down"
+                : "Restart Stack"
+        }
+        variant={
+          confirmStackAction?.action === "down"
+            ? "danger"
+            : confirmStackAction?.action === "restart"
+              ? "warning"
+              : "primary"
+        }
         busy={confirmStackAction ? busyIds.has(`stack:${confirmStackAction.stack.project}`) : false}
         onCancel={() => setConfirmStackAction(null)}
         onConfirm={() => {
           if (!confirmStackAction) return;
-          const { stack, configFile, action } = confirmStackAction;
+          const { stack, configFiles, action } = confirmStackAction;
           setConfirmStackAction(null);
-          void executeStackAction(stack, configFile, action);
+          void executeStackAction(stack, configFiles, action);
         }}
       />
     </div>

@@ -271,7 +271,7 @@ def test_db_pragmas_and_legacy_v1_to_v2_migration(
     check = sqlite3.connect(legacy_db)
     assert check.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
     assert check.execute("PRAGMA auto_vacuum").fetchone()[0] == 2
-    assert check.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert check.execute("PRAGMA user_version").fetchone()[0] == 4
     api_tokens_tbl = check.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='api_tokens'"
     ).fetchone()

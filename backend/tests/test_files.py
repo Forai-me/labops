@@ -314,6 +314,7 @@ def test_atomic_write_backup_depth_12_and_rollback_guard(
     sftp.lstat = fake_lstat
     sftp.stat = fake_lstat
     sftp.chmod = fake_chmod
+    sftp.chown = AsyncMock()
     sftp.posix_rename = fake_posix_rename
     sftp.remove = AsyncMock()
     sftp.open = lambda p, mode="rb": FakeRemoteFile(p, mode)
@@ -485,6 +486,99 @@ def test_incoming_content_size_and_yaml_alias_bomb_guards(client: TestClient) ->
     assert val.status_code == 200
     assert val.json()["valid"] is False
     assert "alias" in val.json()["message"].lower()
+
+
+def test_create_rename_bookmarks_and_backup_diff(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify New File, Rename, Backup Diff preview, and Bookmarks CRUD endpoints."""
+    _login(client)
+    hid = _create_host(client, username="user")
+
+    files_on_remote: dict[str, bytes] = {"/home/user/old.yml": b"a: 1\n"}
+
+    class _MemFile:
+        def __init__(self, path: str, mode: str) -> None:
+            self.path = path
+            self.mode = mode
+            self.buf = bytearray()
+
+        async def read(self, _n: int = -1) -> bytes:
+            return files_on_remote[self.path]
+
+        async def write(self, data: bytes) -> None:
+            self.buf.extend(data)
+
+        async def __aenter__(self) -> "_MemFile":
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            if "w" in self.mode:
+                files_on_remote[self.path] = bytes(self.buf)
+
+    async def fake_lstat(p: str) -> SimpleNamespace:
+        if p not in files_on_remote:
+            raise asyncssh.SFTPNoSuchFile("missing")
+        return SimpleNamespace(
+            permissions=stat.S_IFREG | 0o644, uid=1000, gid=1000, size=len(files_on_remote[p])
+        )
+
+    async def fake_rename(src: str, dst: str) -> None:
+        files_on_remote[dst] = files_on_remote.pop(src)
+
+    sftp = MagicMock()
+    sftp.realpath = AsyncMock(side_effect=lambda p: p)
+    sftp.lstat = fake_lstat
+    sftp.stat = fake_lstat
+    sftp.chmod = AsyncMock()
+    sftp.chown = AsyncMock()
+    sftp.posix_rename = fake_rename
+    sftp.remove = AsyncMock()
+    sftp.open = lambda p, mode="rb": _MemFile(p, mode)
+
+    conn = _make_fake_conn(sftp)
+    monkeypatch.setattr("app.ssh_service.open_ssh_connection", AsyncMock(return_value=conn))
+
+    # Create new file
+    created = client.post(
+        f"/api/files/{hid}/create",
+        json={"path": "/home/user/new.yml", "content": "port: 80\n"},
+    )
+    assert created.status_code == 201
+    assert files_on_remote["/home/user/new.yml"] == b"port: 80\n"
+
+    # Creating existing file fails with 409
+    dup = client.post(f"/api/files/{hid}/create", json={"path": "/home/user/new.yml"})
+    assert dup.status_code == 409
+
+    # Rename file
+    ren = client.post(
+        f"/api/files/{hid}/rename",
+        json={"old_path": "/home/user/old.yml", "new_path": "/home/user/renamed.yml"},
+    )
+    assert ren.status_code == 200
+    assert "/home/user/renamed.yml" in files_on_remote
+    assert "/home/user/old.yml" not in files_on_remote
+
+    # Backup diff preview
+    assert asyncio.run(save_backup(hid, "/home/user/renamed.yml", "a: 0\n")) is True
+    backups = client.get(
+        f"/api/files/{hid}/backups", params={"path": "/home/user/renamed.yml"}
+    ).json()
+    bdiff = client.get(f"/api/files/{hid}/backups/{backups[0]['id']}/diff")
+    assert bdiff.status_code == 200
+    assert bdiff.json()["has_changes"] is True
+    assert "-a: 1" in bdiff.json()["diff"]
+    assert "+a: 0" in bdiff.json()["diff"]
+
+    # Bookmarks CRUD
+    bm = client.post(f"/api/files/{hid}/bookmarks", json={"path": "/home/user/stacks"})
+    assert bm.status_code == 201
+    bm_id = bm.json()["id"]
+    assert bm.json()["label"] == "stacks"
+    assert len(client.get(f"/api/files/{hid}/bookmarks").json()) == 1
+    assert client.delete(f"/api/files/{hid}/bookmarks/{bm_id}").status_code == 200
+    assert client.get(f"/api/files/{hid}/bookmarks").json() == []
 
 
 def test_get_home_directory_uses_sftp_realpath_and_fallback(

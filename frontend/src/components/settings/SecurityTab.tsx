@@ -1,14 +1,16 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { FluentAdd, FluentTrash } from "@react-symbols/icons/fluent";
-import { Check, Copy, KeyRound, ShieldCheck } from "lucide-react";
+import { Check, Copy, KeyRound, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
 import QRCode from "qrcode";
 import {
   api2FADisable,
   api2FAEnable,
+  api2FARegenerateRecovery,
   api2FASetup,
   api2FAStatus,
   apiCreateToken,
   apiListTokens,
+  apiRevokeAllSessions,
   apiRevokeToken,
   isAbortError,
 } from "../../api";
@@ -20,12 +22,18 @@ import { copyToClipboard, INPUT_CLS } from "./shared";
 export function SecurityTab() {
   // --- 2FA state ---
   const [tfaEnabled, setTfaEnabled] = useState(false);
+  const [recoveryRemaining, setRecoveryRemaining] = useState<number>(0);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
   const [tfaSetup, setTfaSetup] = useState<TwoFactorSetup | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [tfaCode, setTfaCode] = useState("");
   const [tfaMessage, setTfaMessage] = useState<string | null>(null);
   const [tfaError, setTfaError] = useState<string | null>(null);
+  const [confirmRevokeSessions, setConfirmRevokeSessions] = useState(false);
+  const [revokingSessions, setRevokingSessions] = useState(false);
+  const [sessionsMessage, setSessionsMessage] = useState<string | null>(null);
 
   // --- Read-only API Tokens (Homepage /api/summary) state ---
   const [tokens, setTokens] = useState<ApiToken[]>([]);
@@ -43,7 +51,10 @@ export function SecurityTab() {
     const controller = new AbortController();
     api2FAStatus(controller.signal)
       .then((res) => {
-        if (!controller.signal.aborted) setTfaEnabled(res.enabled);
+        if (!controller.signal.aborted) {
+          setTfaEnabled(res.enabled);
+          setRecoveryRemaining(res.recovery_codes_remaining ?? 0);
+        }
       })
       .catch((err) => {
         if (isAbortError(err) || controller.signal.aborted) return;
@@ -123,11 +134,30 @@ export function SecurityTab() {
     setTfaMessage(null);
     setTfaError(null);
     try {
-      await api2FAEnable(tfaCode);
+      const res = await api2FAEnable(tfaCode);
       setTfaEnabled(true);
       setTfaSetup(null);
       setTfaCode("");
-      setTfaMessage("Two-factor authentication is now enabled.");
+      if (res.recovery_codes && res.recovery_codes.length > 0) {
+        setRecoveryCodes(res.recovery_codes);
+        setRecoveryRemaining(res.recovery_codes.length);
+      }
+      setTfaMessage("Two-factor authentication is now enabled. Save your recovery codes below.");
+    } catch (err) {
+      setTfaError(err instanceof Error ? err.message : "Invalid code");
+    }
+  }
+
+  async function handleRegenerateRecovery() {
+    if (!tfaCode.trim()) return;
+    setTfaMessage(null);
+    setTfaError(null);
+    try {
+      const res = await api2FARegenerateRecovery(tfaCode);
+      setRecoveryCodes(res.recovery_codes);
+      setRecoveryRemaining(res.recovery_codes.length);
+      setTfaCode("");
+      setTfaMessage("Generated 8 fresh recovery codes (previous codes are invalidated).");
     } catch (err) {
       setTfaError(err instanceof Error ? err.message : "Invalid code");
     }
@@ -140,10 +170,27 @@ export function SecurityTab() {
     try {
       await api2FADisable(tfaCode);
       setTfaEnabled(false);
+      setRecoveryCodes(null);
+      setRecoveryRemaining(0);
       setTfaCode("");
       setTfaMessage("Two-factor authentication has been disabled.");
     } catch (err) {
       setTfaError(err instanceof Error ? err.message : "Invalid code");
+    }
+  }
+
+  async function handleRevokeAllSessions() {
+    setRevokingSessions(true);
+    setSessionsMessage(null);
+    try {
+      await apiRevokeAllSessions();
+      setConfirmRevokeSessions(false);
+      setSessionsMessage("Signed out all other active sessions. Your current session remains active.");
+    } catch (err) {
+      setTfaError(err instanceof Error ? err.message : "Failed to revoke sessions");
+      setConfirmRevokeSessions(false);
+    } finally {
+      setRevokingSessions(false);
     }
   }
 
@@ -322,26 +369,111 @@ export function SecurityTab() {
           </form>
         )}
 
+        {recoveryCodes && recoveryCodes.length > 0 && (
+          <div className="rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/35 p-3.5 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-amber-900 dark:text-amber-200">
+                Single-Use Recovery Codes (save now — shown once)
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyToClipboard(recoveryCodes.join("\n"));
+                  if (ok) {
+                    setCopiedRecovery(true);
+                    window.setTimeout(() => setCopiedRecovery(false), 2000);
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/60 dark:border-amber-700 bg-white/80 dark:bg-slate-900 px-2 py-1 text-[11px] font-medium text-amber-900 dark:text-amber-200"
+              >
+                {copiedRecovery ? (
+                  <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                )}
+                {copiedRecovery ? "Copied" : "Copy All"}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 font-mono text-[11px]">
+              {recoveryCodes.map((code) => (
+                <code
+                  key={code}
+                  className="rounded border border-amber-300/70 dark:border-amber-800/70 bg-white dark:bg-slate-950 px-2 py-1 text-center text-slate-900 dark:text-amber-200 select-all"
+                >
+                  {code}
+                </code>
+              ))}
+            </div>
+          </div>
+        )}
+
         {tfaEnabled && (
-          <form onSubmit={(e) => void handleDisable2FA(e)} className="flex flex-wrap gap-2 text-xs max-w-md">
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              aria-label="Current 6-digit 2FA code"
-              placeholder="Current 6-digit code"
-              value={tfaCode}
-              onChange={(e) => setTfaCode(e.target.value)}
-              required
-              className={`flex-1 min-w-[160px] font-mono ${INPUT_CLS}`}
-            />
-            <button
-              type="submit"
-              className="rounded-lg bg-rose-600 px-3.5 py-2 font-medium text-white hover:bg-rose-500 transition"
+          <div className="space-y-3">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              Recovery codes remaining:{" "}
+              <span className="font-semibold text-slate-900 dark:text-white">
+                {recoveryRemaining}
+              </span>
+            </div>
+            <form
+              onSubmit={(e) => void handleDisable2FA(e)}
+              className="flex flex-wrap gap-2 text-xs"
             >
-              Disable 2FA
-            </button>
-          </form>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                aria-label="Current 6-digit 2FA code"
+                placeholder="Current 6-digit code"
+                value={tfaCode}
+                onChange={(e) => setTfaCode(e.target.value)}
+                required
+                className={`flex-1 min-w-[160px] font-mono ${INPUT_CLS}`}
+              />
+              <button
+                type="button"
+                disabled={!tfaCode.trim()}
+                onClick={() => void handleRegenerateRecovery()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/80 dark:bg-slate-800 px-3 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-300/80 dark:hover:bg-slate-700 disabled:opacity-40 transition"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                New Recovery Codes
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-rose-600 px-3.5 py-2 font-medium text-white hover:bg-rose-500 transition"
+              >
+                Disable 2FA
+              </button>
+            </form>
+          </div>
+        )}
+      </section>
+
+      {/* ================= ACTIVE SESSIONS CARD ================= */}
+      <section className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-5 space-y-3 shadow-sm dark:shadow-none">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <LogOut className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              Active Sessions
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Immediately invalidate all other browser sessions across phones and laptops.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfirmRevokeSessions(true)}
+            className="rounded-lg border border-rose-300 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition"
+          >
+            Sign Out All Other Sessions
+          </button>
+        </div>
+        {sessionsMessage && (
+          <div className="rounded-xl border border-cyan-300 dark:border-cyan-800/60 bg-cyan-50 dark:bg-cyan-950/40 px-3 py-2 text-xs text-cyan-800 dark:text-cyan-300">
+            {sessionsMessage}
+          </div>
         )}
       </section>
 
@@ -503,6 +635,17 @@ export function SecurityTab() {
           </div>
         </details>
       </section>
+
+      <ConfirmDialog
+        open={confirmRevokeSessions}
+        title="Sign out all other sessions?"
+        message="All other signed-in browsers and devices will be logged out immediately. Your current browser stays signed in."
+        confirmLabel="Sign Out Others"
+        variant="warning"
+        busy={revokingSessions}
+        onCancel={() => setConfirmRevokeSessions(false)}
+        onConfirm={() => void handleRevokeAllSessions()}
+      />
 
       <ConfirmDialog
         open={revokeTarget !== null}
