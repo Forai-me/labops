@@ -444,7 +444,7 @@ async def _atomic_write_chunks(
             with contextlib.suppress(
                 asyncssh.SFTPError, asyncssh.SFTPOpUnsupported, AttributeError
             ):
-                await sftp.chown(tmp_path, -1, orig_gid)  # type: ignore[attr-defined]
+                await sftp.chown(tmp_path, None, orig_gid)  # type: ignore[attr-defined]
 
         try:
             await sftp.posix_rename(tmp_path, write_target)  # type: ignore[attr-defined]
