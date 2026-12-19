@@ -162,10 +162,37 @@ def test_wol_crud_wake_lookup_and_probe(
     assert lookup_res.status_code == 200
     assert lookup_res.json()["mac_address"] == "AA:BB:CC:DD:EE:02"
 
-    # Probe ICMP via relay
+    # Probe ICMP via relay (PING_OK)
+    ping_conn = _make_fake_conn(stdout="PING_OK\n", exit_status=0)
+    monkeypatch.setattr("app.ssh_service.open_ssh_connection", AsyncMock(return_value=ping_conn))
+    ssh_pool._entries.clear()
     probe_res = client.post(f"/api/wol/{device_id}/probe")
     assert probe_res.status_code == 200
     assert probe_res.json() == {"device_id": device_id, "online": True, "method": "icmp"}
+
+    # Probe ARP fallback when ICMP is blocked (e.g. Windows Firewall)
+    arp_only_conn = _make_fake_conn(
+        stdout="192.0.2.51 dev eth0 lladdr aa:bb:cc:dd:ee:02 REACHABLE\n",
+        exit_status=0,
+    )
+    monkeypatch.setattr(
+        "app.ssh_service.open_ssh_connection", AsyncMock(return_value=arp_only_conn)
+    )
+    ssh_pool._entries.clear()
+    probe_arp = client.post(f"/api/wol/{device_id}/probe")
+    assert probe_arp.status_code == 200
+    assert probe_arp.json() == {"device_id": device_id, "online": True, "method": "arp"}
+
+    # Stale ARP entry must not be reported as online
+    stale_conn = _make_fake_conn(
+        stdout="192.0.2.51 dev eth0 lladdr aa:bb:cc:dd:ee:02 STALE\n",
+        exit_status=0,
+    )
+    monkeypatch.setattr("app.ssh_service.open_ssh_connection", AsyncMock(return_value=stale_conn))
+    ssh_pool._entries.clear()
+    probe_stale = client.post(f"/api/wol/{device_id}/probe")
+    assert probe_stale.status_code == 200
+    assert probe_stale.json() == {"device_id": device_id, "online": False, "method": "icmp+arp"}
 
     # Delete device
     del_res = client.delete(f"/api/wol/{device_id}")

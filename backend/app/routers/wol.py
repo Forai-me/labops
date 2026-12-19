@@ -10,8 +10,8 @@ from app.deps import get_host_by_id, raise_for_ssh_error
 from app.wol_service import (
     lookup_mac_via_relay,
     normalize_mac,
-    probe_icmp_via_relay,
     probe_tcp_port,
+    probe_via_relay,
     send_wol_via_relay,
     validate_broadcast,
     validate_ipv4_optional,
@@ -373,8 +373,8 @@ async def probe_wol_device(device_id: int) -> WolProbeOut:
         relay = await get_host_by_id(int(relay_host_id))
         if relay is not None:
             try:
-                online = await probe_icmp_via_relay(relay, ip_address)
-                return WolProbeOut(device_id=device_id, online=online, method="icmp")
+                online, method = await probe_via_relay(relay, ip_address)
+                return WolProbeOut(device_id=device_id, online=online, method=method)
             except Exception as exc:
                 raise_for_ssh_error(exc, f"Ping check via {relay.name}")
 

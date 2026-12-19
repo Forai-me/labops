@@ -128,12 +128,39 @@ async def probe_tcp_port(target: str, port: int = 22, timeout: float = 1.5) -> b
         return False
 
 
-async def probe_icmp_via_relay(relay_host: HostConfig, ip_address: str) -> bool:
-    """Check whether an IPv4 address replies to a single ICMP echo from the relay host."""
+_ACTIVE_NEIGH_STATES = frozenset({"REACHABLE", "DELAY"})
+
+
+async def probe_via_relay(relay_host: HostConfig, ip_address: str) -> tuple[bool, str]:
+    """Check host reachability via ICMP echo, falling back to active ARP neighbor state.
+
+    Windows Firewall often drops ICMP echo by default while still answering L2 ARP.
+    Only active neighbor states (REACHABLE/DELAY) are treated as online to avoid stale cache hits.
+    """
     valid_ip = validate_ipv4_optional(ip_address)
     if not valid_ip:
-        return False
-    cmd = f"ping -c 1 -W 1 {shlex.quote(valid_ip)} >/dev/null 2>&1"
+        return (False, "none")
+    quoted_ip = shlex.quote(valid_ip)
+    cmd = (
+        f"if ping -c 1 -W 1 {quoted_ip} >/dev/null 2>&1; then "
+        f"echo PING_OK; "
+        f"else "
+        f"ip neigh show {quoted_ip} 2>/dev/null || true; "
+        f"fi"
+    )
     async with ssh_pool.lease(relay_host) as conn:
         result = await asyncio.wait_for(conn.run(cmd, check=False), timeout=6.0)
-    return result.exit_status == 0
+    output = (result.stdout or "").strip()
+    if "PING_OK" in output:
+        return (True, "icmp")
+    for line in output.splitlines():
+        tokens = line.upper().split()
+        if any(tok in _ACTIVE_NEIGH_STATES for tok in tokens):
+            return (True, "arp")
+    return (False, "icmp+arp")
+
+
+async def probe_icmp_via_relay(relay_host: HostConfig, ip_address: str) -> bool:
+    """Check whether an IPv4 address is reachable via ICMP or active ARP from the relay host."""
+    online, _method = await probe_via_relay(relay_host, ip_address)
+    return online
