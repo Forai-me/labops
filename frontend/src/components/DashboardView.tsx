@@ -38,6 +38,71 @@ function tempTextClass(temp: number | null | undefined): string {
   return "text-slate-800 dark:text-slate-200";
 }
 
+function usageStrokeClass(pct: number): string {
+  if (pct >= 90) return "stroke-rose-500";
+  if (pct >= 80) return "stroke-amber-500";
+  return "stroke-indigo-500 dark:stroke-cyan-400";
+}
+
+function DiskRing({
+  mount,
+  usedGb,
+  totalGb,
+  pct,
+}: {
+  mount: string;
+  usedGb: number;
+  totalGb: number;
+  pct: number;
+}) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const radius = 26;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (clamped / 100) * circumference;
+
+  return (
+    <div
+      className="flex flex-col items-center gap-1 rounded-xl border border-slate-300/70 dark:border-slate-800/80 bg-slate-200/50 dark:bg-slate-950/60 px-2 py-2 min-w-0"
+      title={`${mount}: ${usedGb} / ${totalGb} GB (${clamped}%)`}
+    >
+      <div className="relative h-16 w-16 shrink-0">
+        <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90" aria-hidden="true">
+          <circle
+            cx="32"
+            cy="32"
+            r={radius}
+            fill="none"
+            strokeWidth="6"
+            className="stroke-slate-300 dark:stroke-slate-800"
+          />
+          <circle
+            cx="32"
+            cy="32"
+            r={radius}
+            fill="none"
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={offset}
+            className={`${usageStrokeClass(clamped)} transition-all duration-300`}
+          />
+        </svg>
+        <span className="absolute inset-0 flex items-center justify-center font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-white">
+          {clamped}%
+        </span>
+      </div>
+      <div className="text-center min-w-0 leading-tight">
+        <div className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate">
+          {mount}
+        </div>
+        <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+          {usedGb}/{totalGb}G
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function formatUptime(seconds?: number): string {
   if (!seconds) return "—";
   const days = Math.floor(seconds / 86400);
@@ -68,7 +133,7 @@ export function DashboardView({
   const [powerBusyId, setPowerBusyId] = useState<number | null>(null);
   const [expandedDiskHosts, setExpandedDiskHosts] = useState<Record<number, boolean>>({});
   const [autoRefreshSec, setAutoRefreshSec] = useState<AutoRefreshSec>(0);
-  const { layout } = useDashboardLayout();
+  const { layout, featuredHostId } = useDashboardLayout();
   const controllersRef = useRef<Map<number, AbortController>>(new Map());
   const pollTimersRef = useRef<Map<number, number>>(new Map());
 
@@ -240,7 +305,7 @@ export function DashboardView({
     );
   }
 
-  const isHeroCandidate = (host: Host): boolean => {
+  const isAutoHero = (host: Host): boolean => {
     const h = healthMap[host.id];
     return (
       host.os_family === "windows" ||
@@ -249,9 +314,19 @@ export function DashboardView({
     );
   };
 
-  const heroHosts = layout === "hero" ? hosts.filter(isHeroCandidate) : [];
-  const serverHosts =
-    layout === "hero" ? hosts.filter((host) => !isHeroCandidate(host)) : hosts;
+  let featuredHost: Host | null = null;
+  if (layout === "hero" && hosts.length > 0) {
+    if (featuredHostId !== null) {
+      featuredHost = hosts.find((h) => h.id === featuredHostId) ?? null;
+    }
+    if (!featuredHost) {
+      featuredHost = hosts.find(isAutoHero) ?? null;
+    }
+  }
+  const heroHosts = featuredHost ? [featuredHost] : [];
+  const serverHosts = featuredHost
+    ? hosts.filter((host) => host.id !== featuredHost!.id)
+    : hosts;
 
   const renderHostCard = (host: Host, isHero: boolean) => {
     const h = healthMap[host.id];
@@ -272,7 +347,11 @@ export function DashboardView({
     return (
       <div
         key={host.id}
-        className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-4 flex flex-col justify-between gap-4 shadow-sm dark:shadow-none"
+        className={`rounded-2xl border p-4 flex flex-col justify-between gap-4 shadow-sm dark:shadow-none ${
+          isHero
+            ? "border-cyan-500/45 dark:border-cyan-500/40 ring-1 ring-cyan-500/20 bg-gradient-to-br from-slate-100 to-cyan-50/50 dark:from-slate-900 dark:to-cyan-950/20"
+            : "border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900"
+        }`}
       >
         <div>
           <div className="flex items-start justify-between gap-2">
@@ -355,152 +434,164 @@ export function DashboardView({
           </div>
 
           {h?.online ? (
-            <div
-              className={`mt-4 text-xs ${
-                isHero
-                  ? `grid grid-cols-1 gap-4 ${
-                      h.gpus && h.gpus.length > 0 ? "lg:grid-cols-3" : "lg:grid-cols-2"
-                    } items-start`
-                  : "space-y-3"
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-200/60 dark:bg-slate-950 border border-slate-300/80 dark:border-slate-800/60 p-2.5">
-                  <div>
-                    <span className="text-slate-500 block">
-                      {h.cpu_pct !== null && h.cpu_pct !== undefined ? "CPU" : "Load (1m)"}
-                    </span>
-                    <span
-                      className={`font-medium ${
-                        h.cpu_pct !== null && h.cpu_pct !== undefined
-                          ? h.cpu_pct >= 90
-                            ? "text-rose-600 dark:text-rose-400"
-                            : h.cpu_pct >= 80
+            <div className="mt-4 space-y-3 text-xs">
+              <div
+                className={
+                  isHero ? "grid grid-cols-1 gap-4 lg:grid-cols-2 items-center" : "space-y-3"
+                }
+              >
+                <div className="space-y-3">
+                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-200/60 dark:bg-slate-950 border border-slate-300/80 dark:border-slate-800/60 p-2.5">
+                    <div>
+                      <span className="text-slate-500 block">
+                        {h.cpu_pct !== null && h.cpu_pct !== undefined ? "CPU" : "Load (1m)"}
+                      </span>
+                      <span
+                        className={`font-medium ${
+                          h.cpu_pct !== null && h.cpu_pct !== undefined
+                            ? h.cpu_pct >= 90
+                              ? "text-rose-600 dark:text-rose-400"
+                              : h.cpu_pct >= 80
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-slate-800 dark:text-slate-200"
+                            : h.load_1m !== undefined && h.cpu_cores && h.load_1m > h.cpu_cores
                               ? "text-amber-600 dark:text-amber-400"
                               : "text-slate-800 dark:text-slate-200"
-                          : h.load_1m !== undefined && h.cpu_cores && h.load_1m > h.cpu_cores
-                            ? "text-amber-600 dark:text-amber-400"
-                            : "text-slate-800 dark:text-slate-200"
-                      }`}
-                    >
-                      {h.cpu_pct !== null && h.cpu_pct !== undefined
-                        ? `${h.cpu_pct}% / ${h.cpu_cores}c`
-                        : `${h.load_1m?.toFixed(2)} / ${h.cpu_cores}c`}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Uptime</span>
-                    <span className="font-medium text-slate-800 dark:text-slate-200">
-                      {formatUptime(h.uptime_seconds)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 flex items-center gap-1">
-                      <Thermometer className="h-3 w-3" /> Temp
-                    </span>
-                    <span className={`font-medium ${tempTextClass(h.temp_c)}`}>
-                      {h.temp_c !== null && h.temp_c !== undefined ? `${h.temp_c}°C` : "—"}
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1">
-                    <span>RAM</span>
-                    <span className="tabular-nums">
-                      {h.mem_used_mb} / {h.mem_total_mb} MB ({memPct}%)
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className={`h-full transition-all ${usageBarClass(memPct, "bg-cyan-500")}`}
-                      style={{ width: `${Math.min(100, memPct)}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                {allDisks.length > 0 ? (
-                  <>
-                    <div
-                      className={
-                        visibleDisks.length > 1
-                          ? "grid grid-cols-2 gap-x-4 gap-y-2"
-                          : "space-y-2"
-                      }
-                    >
-                      {visibleDisks.map((d) => (
-                        <div key={d.mount} className="min-w-0">
-                          <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1 gap-1.5">
-                            <span className="font-mono truncate" title={d.mount}>
-                              {allDisks.length === 1 ? `Disk (${d.mount})` : d.mount}
-                            </span>
-                            <span className="shrink-0 tabular-nums text-[11px]">
-                              {d.used_gb}/{d.total_gb}G ({d.pct}%)
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                            <div
-                              className={`h-full transition-all ${usageBarClass(d.pct, "bg-indigo-500")}`}
-                              style={{ width: `${Math.min(100, d.pct)}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    {isCompact && allDisks.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedDiskHosts((prev) => ({
-                            ...prev,
-                            [host.id]: !prev[host.id],
-                          }))
-                        }
-                        className="text-[11px] font-medium text-cyan-700 dark:text-cyan-400 hover:underline"
+                        }`}
                       >
-                        {disksExpanded ? "Hide extra disks" : `+${hiddenDiskCount} more disks`}
-                      </button>
-                    )}
-                  </>
-                ) : (
+                        {h.cpu_pct !== null && h.cpu_pct !== undefined
+                          ? `${h.cpu_pct}% / ${h.cpu_cores}c`
+                          : `${h.load_1m?.toFixed(2)} / ${h.cpu_cores}c`}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Uptime</span>
+                      <span className="font-medium text-slate-800 dark:text-slate-200">
+                        {formatUptime(h.uptime_seconds)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 flex items-center gap-1">
+                        <Thermometer className="h-3 w-3" /> Temp
+                      </span>
+                      <span className={`font-medium ${tempTextClass(h.temp_c)}`}>
+                        {h.temp_c !== null && h.temp_c !== undefined ? `${h.temp_c}°C` : "—"}
+                      </span>
+                    </div>
+                  </div>
+
                   <div>
                     <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1">
-                      <span>Disk (/)</span>
+                      <span>RAM</span>
                       <span className="tabular-nums">
-                        {h.disk_used_gb} / {h.disk_total_gb} GB ({h.disk_pct}%)
+                        {h.mem_used_mb} / {h.mem_total_mb} MB ({memPct}%)
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                       <div
-                        className={`h-full transition-all ${usageBarClass(h.disk_pct ?? 0, "bg-indigo-500")}`}
-                        style={{ width: `${Math.min(100, h.disk_pct ?? 0)}%` }}
+                        className={`h-full transition-all ${usageBarClass(memPct, "bg-cyan-500")}`}
+                        style={{ width: `${Math.min(100, memPct)}%` }}
                       />
                     </div>
                   </div>
-                )}
+                </div>
 
-                {h.zfs_pools && h.zfs_pools.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
-                    {h.zfs_pools.map((pool) => {
-                      const healthy = pool.health.toUpperCase() === "ONLINE";
-                      return (
-                        <span
-                          key={pool.name}
-                          title={`ZFS ${pool.name}: ${pool.alloc} / ${pool.size} (${pool.cap})`}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] ${
-                            healthy
-                              ? "border-emerald-300 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
-                              : "border-rose-300 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300"
-                          }`}
+                <div className="space-y-2">
+                  {allDisks.length > 0 ? (
+                    <>
+                      {isHero && allDisks.length > 2 ? (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {allDisks.map((d) => (
+                            <DiskRing
+                              key={d.mount}
+                              mount={d.mount}
+                              usedGb={d.used_gb}
+                              totalGb={d.total_gb}
+                              pct={d.pct}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <div
+                          className={
+                            visibleDisks.length > 1
+                              ? "grid grid-cols-2 gap-x-4 gap-y-2"
+                              : "space-y-2"
+                          }
                         >
-                          ZFS:{pool.name} {pool.health} ({pool.cap})
+                          {visibleDisks.map((d) => (
+                            <div key={d.mount} className="min-w-0">
+                              <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1 gap-1.5">
+                                <span className="font-mono truncate" title={d.mount}>
+                                  {allDisks.length === 1 ? `Disk (${d.mount})` : d.mount}
+                                </span>
+                                <span className="shrink-0 tabular-nums text-[11px]">
+                                  {d.used_gb}/{d.total_gb}G ({d.pct}%)
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  className={`h-full transition-all ${usageBarClass(d.pct, "bg-indigo-500")}`}
+                                  style={{ width: `${Math.min(100, d.pct)}%` }}
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {isCompact && allDisks.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedDiskHosts((prev) => ({
+                              ...prev,
+                              [host.id]: !prev[host.id],
+                            }))
+                          }
+                          className="text-[11px] font-medium text-cyan-700 dark:text-cyan-400 hover:underline"
+                        >
+                          {disksExpanded ? "Hide extra disks" : `+${hiddenDiskCount} more disks`}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <div>
+                      <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1">
+                        <span>Disk (/)</span>
+                        <span className="tabular-nums">
+                          {h.disk_used_gb} / {h.disk_total_gb} GB ({h.disk_pct}%)
                         </span>
-                      );
-                    })}
-                  </div>
-                )}
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${usageBarClass(h.disk_pct ?? 0, "bg-indigo-500")}`}
+                          style={{ width: `${Math.min(100, h.disk_pct ?? 0)}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {h.zfs_pools && h.zfs_pools.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {h.zfs_pools.map((pool) => {
+                        const healthy = pool.health.toUpperCase() === "ONLINE";
+                        return (
+                          <span
+                            key={pool.name}
+                            title={`ZFS ${pool.name}: ${pool.alloc} / ${pool.size} (${pool.cap})`}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] ${
+                              healthy
+                                ? "border-emerald-300 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
+                                : "border-rose-300 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300"
+                            }`}
+                          >
+                            ZFS:{pool.name} {pool.health} ({pool.cap})
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {h.gpus && h.gpus.length > 0 && (
@@ -535,8 +626,8 @@ export function DashboardView({
                         className="rounded-xl border border-slate-300/80 dark:border-slate-800/70 bg-slate-200/50 dark:bg-slate-950/70 p-2.5 space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-200 truncate">
-                            <Cpu className="h-3 w-3 text-emerald-500 shrink-0" aria-hidden="true" />
+                          <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-200 truncate">
+                            <Cpu className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
                             <span className="truncate">{gpu.name}</span>
                           </span>
                           <span className="shrink-0 font-mono text-[11px] text-slate-600 dark:text-slate-400">

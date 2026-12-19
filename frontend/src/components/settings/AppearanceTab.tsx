@@ -1,10 +1,16 @@
 import { LayoutGrid, Monitor, Moon, Rows3, Sun } from "lucide-react";
 import { useDashboardLayout, type DashboardLayoutMode } from "../../hooks/useDashboardLayout";
 import { useTheme, type ThemeMode } from "../../hooks/useTheme";
+import type { Host } from "../../types";
+import { INPUT_CLS } from "./shared";
 
-export function AppearanceTab() {
+interface AppearanceTabProps {
+  hosts?: Host[];
+}
+
+export function AppearanceTab({ hosts = [] }: AppearanceTabProps) {
   const { mode, resolvedTheme, keepTerminalDark, setMode, setKeepTerminalDark } = useTheme();
-  const { layout, setLayout } = useDashboardLayout();
+  const { layout, featuredHostId, setLayout, setFeaturedHostId } = useDashboardLayout();
 
   const layoutChoices: Array<{
     value: DashboardLayoutMode;
@@ -14,8 +20,8 @@ export function AppearanceTab() {
   }> = [
     {
       value: "hero",
-      label: "Workstation Hero",
-      desc: "Full-width horizontal card for GPU / multi-disk nodes above a balanced server grid",
+      label: "Featured Node",
+      desc: "Spotlight one selected node full-width with ring disk gauges above the server grid",
       icon: Rows3,
     },
     {
@@ -134,6 +140,35 @@ export function AppearanceTab() {
             );
           })}
         </div>
+
+        {layout === "hero" && hosts.length > 0 && (
+          <div className="rounded-xl border border-slate-300/90 dark:border-slate-800 bg-slate-200/60 dark:bg-slate-950 p-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <label
+                htmlFor="featured-node-select"
+                className="text-xs font-semibold text-slate-900 dark:text-white block"
+              >
+                Featured node
+              </label>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Pick which node appears as the full-width card at the top of the dashboard.
+              </p>
+            </div>
+            <select
+              id="featured-node-select"
+              value={featuredHostId ?? ""}
+              onChange={(e) => setFeaturedHostId(e.target.value ? Number(e.target.value) : null)}
+              className={`${INPUT_CLS} sm:w-52 shrink-0`}
+            >
+              <option value="">Auto (GPU / Windows / 3+ disks)</option>
+              {hosts.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name} ({h.os_family})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
     </section>
   );

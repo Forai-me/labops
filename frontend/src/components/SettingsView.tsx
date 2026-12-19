@@ -81,7 +81,7 @@ export function SettingsView({
       {subTab === "security" && <SecurityTab />}
       {subTab === "commands" && <CommandsTab commands={commands} onReload={onReload} />}
       {subTab === "protected" && <ProtectedPathsTab />}
-      {subTab === "appearance" && <AppearanceTab />}
+      {subTab === "appearance" && <AppearanceTab hosts={hosts} />}
       {subTab === "audit" && <AuditLogTab />}
     </div>
   );
