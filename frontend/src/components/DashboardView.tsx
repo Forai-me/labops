@@ -38,71 +38,6 @@ function tempTextClass(temp: number | null | undefined): string {
   return "text-slate-800 dark:text-slate-200";
 }
 
-function usageStrokeClass(pct: number): string {
-  if (pct >= 90) return "stroke-rose-500";
-  if (pct >= 80) return "stroke-amber-500";
-  return "stroke-indigo-500 dark:stroke-cyan-400";
-}
-
-function DiskRing({
-  mount,
-  usedGb,
-  totalGb,
-  pct,
-}: {
-  mount: string;
-  usedGb: number;
-  totalGb: number;
-  pct: number;
-}) {
-  const clamped = Math.max(0, Math.min(100, pct));
-  const radius = 26;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (clamped / 100) * circumference;
-
-  return (
-    <div
-      className="flex flex-col items-center gap-1 rounded-xl border border-slate-300/70 dark:border-slate-800/80 bg-slate-200/50 dark:bg-slate-950/60 px-2 py-2 min-w-0"
-      title={`${mount}: ${usedGb} / ${totalGb} GB (${clamped}%)`}
-    >
-      <div className="relative h-16 w-16 shrink-0">
-        <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90" aria-hidden="true">
-          <circle
-            cx="32"
-            cy="32"
-            r={radius}
-            fill="none"
-            strokeWidth="6"
-            className="stroke-slate-300 dark:stroke-slate-800"
-          />
-          <circle
-            cx="32"
-            cy="32"
-            r={radius}
-            fill="none"
-            strokeWidth="6"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={offset}
-            className={`${usageStrokeClass(clamped)} transition-all duration-300`}
-          />
-        </svg>
-        <span className="absolute inset-0 flex items-center justify-center font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-white">
-          {clamped}%
-        </span>
-      </div>
-      <div className="text-center min-w-0 leading-tight">
-        <div className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate">
-          {mount}
-        </div>
-        <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
-          {usedGb}/{totalGb}G
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function formatUptime(seconds?: number): string {
   if (!seconds) return "—";
   const days = Math.floor(seconds / 86400);
@@ -499,68 +434,42 @@ export function DashboardView({
                 <div className="space-y-2">
                   {allDisks.length > 0 ? (
                     <>
-                      {isHero && allDisks.length > 2 ? (
-                        <>
-                          <div className="hidden sm:grid sm:grid-cols-4 gap-2">
-                            {allDisks.map((d) => (
-                              <DiskRing
-                                key={d.mount}
-                                mount={d.mount}
-                                usedGb={d.used_gb}
-                                totalGb={d.total_gb}
-                                pct={d.pct}
-                              />
-                            ))}
-                          </div>
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:hidden">
-                            {allDisks.map((d) => (
-                              <div key={d.mount} className="min-w-0">
-                                <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1 gap-1.5">
-                                  <span className="font-mono truncate" title={d.mount}>
-                                    {d.mount}
-                                  </span>
-                                  <span className="shrink-0 tabular-nums text-[11px]">
-                                    {d.used_gb}/{d.total_gb}G ({d.pct}%)
-                                  </span>
-                                </div>
-                                <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                                  <div
-                                    className={`h-full transition-all ${usageBarClass(d.pct, "bg-indigo-500")}`}
-                                    style={{ width: `${Math.min(100, d.pct)}%` }}
-                                  />
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </>
-                      ) : (
-                        <div
-                          className={
-                            visibleDisks.length > 1
-                              ? "grid grid-cols-2 gap-x-4 gap-y-2"
-                              : "space-y-2"
-                          }
-                        >
-                          {visibleDisks.map((d) => (
-                            <div key={d.mount} className="min-w-0">
-                              <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1 gap-1.5">
-                                <span className="font-mono truncate" title={d.mount}>
-                                  {allDisks.length === 1 ? `Disk (${d.mount})` : d.mount}
-                                </span>
-                                <span className="shrink-0 tabular-nums text-[11px]">
-                                  {d.used_gb}/{d.total_gb}G ({d.pct}%)
-                                </span>
-                              </div>
-                              <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                                <div
-                                  className={`h-full transition-all ${usageBarClass(d.pct, "bg-indigo-500")}`}
-                                  style={{ width: `${Math.min(100, d.pct)}%` }}
-                                />
-                              </div>
+                      <div
+                        className={
+                          visibleDisks.length > 1
+                            ? "grid grid-cols-2 gap-x-4 gap-y-2.5"
+                            : "space-y-2"
+                        }
+                      >
+                        {visibleDisks.map((d) => (
+                          <div
+                            key={d.mount}
+                            className={`min-w-0 ${
+                              isHero && visibleDisks.length > 1
+                                ? "rounded-xl border border-slate-300/70 dark:border-slate-800/80 bg-slate-200/50 dark:bg-slate-950/60 px-3 py-2"
+                                : ""
+                            }`}
+                          >
+                            <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1 gap-1.5">
+                              <span
+                                className="font-mono font-medium text-slate-800 dark:text-slate-200 truncate"
+                                title={d.mount}
+                              >
+                                {allDisks.length === 1 ? `Disk (${d.mount})` : d.mount}
+                              </span>
+                              <span className="shrink-0 tabular-nums text-[11px]">
+                                {d.used_gb}/{d.total_gb}G ({d.pct}%)
+                              </span>
                             </div>
-                          ))}
-                        </div>
-                      )}
+                            <div className="h-1.5 w-full rounded-full bg-slate-300/70 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full transition-all ${usageBarClass(d.pct, "bg-indigo-500")}`}
+                                style={{ width: `${Math.min(100, d.pct)}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                       {isCompact && allDisks.length > 1 && (
                         <button
                           type="button"
