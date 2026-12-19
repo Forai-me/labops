@@ -451,7 +451,7 @@ export function WolTab({ hosts }: WolTabProps) {
           deleteTarget ? `Remove "${deleteTarget.name}" (${deleteTarget.mac_address}) from Wake-on-LAN?` : ""
         }
         confirmLabel="Delete"
-        danger
+        variant="danger"
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />

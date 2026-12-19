@@ -710,7 +710,7 @@ export function DashboardView({
             ? powerConfirm.action.charAt(0).toUpperCase() + powerConfirm.action.slice(1)
             : "Confirm"
         }
-        danger={powerConfirm?.action === "shutdown"}
+        variant={powerConfirm?.action === "shutdown" ? "danger" : "warning"}
         onConfirm={() => void handlePowerConfirm()}
         onCancel={() => setPowerConfirm(null)}
       />

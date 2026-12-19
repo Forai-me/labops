@@ -141,7 +141,8 @@ if ($sysDisk -eq "0,0,0%" -and $disksOut.Count -gt 0) {
 $gpusOut = @()
 $nv = Get-Command nvidia-smi -ErrorAction SilentlyContinue
 if ($nv) {
-  $nvLines = & nvidia-smi --query-gpu=name,temperature.gpu,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>$null
+  $q = "name,temperature.gpu,utilization.gpu,memory.used,memory.total"
+  $nvLines = & nvidia-smi --query-gpu=$q --format=csv,noheader,nounits 2>$null
   foreach ($line in $nvLines) {
     if ($line -and $line.Trim()) {
       $parts = $line.Split(',') | ForEach-Object { $_.Trim() }
