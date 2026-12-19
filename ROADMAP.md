@@ -159,6 +159,9 @@
   - Использование профиля `os_family = "windows"` с автоматической адаптацией UI (заглушка для Linux-специфичных вкладок `systemd`/`Timers`/`Cron`/`APT` на Windows-нодах, ветка Windows-путей `/C:/...` и прав в `file_service.py`).
   - **PowerShell + GPU метрики:** кроссплатформенный сборщик нагрузки CPU (`cpu_pct`), RAM, дисков (`powershell -NoProfile -NonInteractive -EncodedCommand` в UTF-8) и температуры/загрузки/VRAM видеокарты через `nvidia-smi` (для локальных LLM-нагрузок на RTX).
   - **Управление питанием:** безопасные кнопки с подтверждением для перевода Windows-ноды в сон (через `.NET [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)`, асинхронно), перезагрузки и выключения (`shutdown /r /t 2`, `shutdown /s /t 2`) с отложенным запуском, чтобы SSH-канал успевал вернуть ответ.
+- [x] **Режимы отображения дашборда и правки UX (`AppearanceTab.tsx`, `DashboardView.tsx`, `FilesView.tsx`, `wol_service.py`):**
+  - В *Settings → Appearance* добавлен переключатель **Featured Node** (выбор конкретной ноды или `Auto`, отдельная cyan-рамка, *CPU → RAM* слева, кольцевые SVG-диаграммы для `> 2` дисков на десктопе и компактные полосы на узких экранах, GPU во всю ширину над кнопками) и **Compact Uniform** (одинаковая высота карточек, однострочный GPU и раскрытие `+N more disks`).
+  - Fallback проверки онлайн-статуса WoL на активные ARP-состояния (`REACHABLE`/`DELAY`) при заблокированном ICMP (Windows Firewall); укрупнена кнопка `Root /` и исправлена нормализация `/C://` в `FilesView`.
 
 ---
 
