@@ -47,6 +47,16 @@ export interface ZfsPool {
   cap: string;
 }
 
+export interface HostGpu {
+  name: string;
+  temp_c: number;
+  util_pct: number;
+  mem_used_mb: number;
+  mem_total_mb: number;
+}
+
+export type PowerAction = "sleep" | "reboot" | "shutdown";
+
 export interface HostHealth {
   online: boolean;
   uptime_seconds?: number;
@@ -54,6 +64,7 @@ export interface HostHealth {
   load_5m?: number;
   load_15m?: number;
   cpu_cores?: number;
+  cpu_pct?: number | null;
   mem_total_mb?: number;
   mem_used_mb?: number;
   disk_total_gb?: number;
@@ -61,6 +72,7 @@ export interface HostHealth {
   disk_pct?: number;
   disks?: HostDisk[];
   zfs_pools?: ZfsPool[];
+  gpus?: HostGpu[];
   temp_c?: number | null;
   error?: string;
 }

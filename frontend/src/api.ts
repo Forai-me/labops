@@ -17,6 +17,7 @@ import type {
   HostHealth,
   HostInput,
   HostTestResult,
+  PowerAction,
   ProtectedPath,
   ProxmoxAction,
   ProxmoxGuest,
@@ -188,6 +189,12 @@ export const apiDeleteHost = (id: number) =>
 
 export const apiGetHostHealth = (id: number, signal?: AbortSignal) =>
   request<HostHealth>(`/api/hosts/${id}/health`, { signal });
+
+export const apiHostPowerAction = (id: number, action: PowerAction) =>
+  request<{ ok: boolean; host_id: number; action: PowerAction }>(
+    `/api/hosts/${id}/power/${action}`,
+    { method: "POST" }
+  );
 
 export const apiListCommands = () => request<QuickCommand[]>("/api/commands");
 

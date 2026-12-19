@@ -155,10 +155,10 @@
   - Отправка magic packet (UDP broadcast) по SSH через выбранную always-on Linux-ноду (компактный Python-однострочник через `socket` и `sys.argv`, без `network_mode: host` у контейнера `labops`) для пробуждения любого устройства по MAC-адресу: как SSH-хоста (основной ПК), так и простого узла без SSH (NAS, медиасервер).
   - **Отдельная таблица `wol_devices` (миграция `user_version = 5`) и удобный UI:** вкладка *Settings → Wake-on-LAN* с CRUD, привязкой к SSH-хосту (опционально), кнопкой «MAC» для определения по IP из ARP-таблицы (`ip neigh` на relay-ноде), ручным вводом MAC/broadcast/порта и мини-подсказкой по BIOS / сетевому адаптеру.
   - **Мягкий статус спящих устройств:** карточка выключенного привязанного хоста отображает статус `sleeping` с кнопкой **Wake** и авто-проверкой до поднятия SSH вместо ошибки, а standalone-устройства без SSH выводятся в отдельном блоке *Wake-on-LAN Devices* с кнопками `Ping` и `Wake`.
-- [ ] **Поддержка Windows-хостов (`ssh_service.py`, `file_service.py`, `Hosts`):**
-  - Использование профиля `os_family = "windows"` с автоматической адаптацией UI (скрытие Linux-специфичных вкладок `systemd`/`GPIO`, ветка Windows-путей `/C:/...` и прав в `file_service.py`, корректный веб-терминал PowerShell).
-  - **PowerShell + GPU метрики:** кроссплатформенный сборщик нагрузки CPU, RAM, дисков (`powershell -NoProfile -NonInteractive` в UTF-8) и температуры/загрузки/VRAM видеокарты через `nvidia-smi` (для локальных LLM-нагрузок на RTX).
-  - **Управление питанием:** безопасные кнопки с подтверждением для перевода Windows-ноды в сон (через `.NET [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)`, а не `rundll32`), перезагрузки и выключения (`shutdown /s /t 0`) с отложенным запуском, чтобы SSH-канал успевал вернуть ответ.
+- [x] **Поддержка Windows-хостов (`ssh_service.py`, `file_service.py`, `routers/hosts.py`, `DashboardView.tsx`, `SystemView.tsx`):**
+  - Использование профиля `os_family = "windows"` с автоматической адаптацией UI (заглушка для Linux-специфичных вкладок `systemd`/`Timers`/`Cron`/`APT` на Windows-нодах, ветка Windows-путей `/C:/...` и прав в `file_service.py`).
+  - **PowerShell + GPU метрики:** кроссплатформенный сборщик нагрузки CPU (`cpu_pct`), RAM, дисков (`powershell -NoProfile -NonInteractive -EncodedCommand` в UTF-8) и температуры/загрузки/VRAM видеокарты через `nvidia-smi` (для локальных LLM-нагрузок на RTX).
+  - **Управление питанием:** безопасные кнопки с подтверждением для перевода Windows-ноды в сон (через `.NET [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)`, асинхронно), перезагрузки и выключения (`shutdown /r /t 2`, `shutdown /s /t 2`) с отложенным запуском, чтобы SSH-канал успевал вернуть ответ.
 
 ---
 

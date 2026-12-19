@@ -3,15 +3,17 @@ import {
   FluentSync,
   FluentTerminal,
 } from "@react-symbols/icons/fluent";
-import { FolderOpen, Power, Server, Thermometer } from "lucide-react";
+import { Cpu, FolderOpen, Moon, Power, RotateCw, Server, Thermometer } from "lucide-react";
 import {
   apiGetHostHealth,
+  apiHostPowerAction,
   apiListWolDevices,
   apiProbeWolDevice,
   apiWakeWolDevice,
   isAbortError,
 } from "../api";
-import type { Host, HostHealth, WolDevice } from "../types";
+import type { Host, HostHealth, PowerAction, WolDevice } from "../types";
+import { ConfirmDialog } from "./Modal";
 
 interface DashboardViewProps {
   hosts: Host[];
@@ -58,6 +60,11 @@ export function DashboardView({
   const [wolBusyMap, setWolBusyMap] = useState<Record<number, boolean>>({});
   const [wakingDevices, setWakingDevices] = useState<Record<number, boolean>>({});
   const [wolError, setWolError] = useState("");
+  const [powerConfirm, setPowerConfirm] = useState<{
+    host: Host;
+    action: PowerAction;
+  } | null>(null);
+  const [powerBusyId, setPowerBusyId] = useState<number | null>(null);
   const [autoRefreshSec, setAutoRefreshSec] = useState<AutoRefreshSec>(0);
   const controllersRef = useRef<Map<number, AbortController>>(new Map());
   const pollTimersRef = useRef<Map<number, number>>(new Map());
@@ -179,6 +186,25 @@ export function DashboardView({
     },
     [probeWol, refreshHost]
   );
+
+  const handlePowerConfirm = useCallback(async () => {
+    if (!powerConfirm) return;
+    const { host, action } = powerConfirm;
+    setPowerConfirm(null);
+    setWolError("");
+    setPowerBusyId(host.id);
+    try {
+      await apiHostPowerAction(host.id, action);
+      setHealthMap((prev) => ({
+        ...prev,
+        [host.id]: { online: false, error: `Power action '${action}' sent` },
+      }));
+    } catch (err) {
+      setWolError(err instanceof Error ? err.message : `Failed to ${action} ${host.name}`);
+    } finally {
+      setPowerBusyId(null);
+    }
+  }, [powerConfirm]);
 
   useEffect(() => {
     if (autoRefreshSec === 0 || hosts.length === 0) return;
@@ -356,15 +382,25 @@ export function DashboardView({
                   <div className="mt-4 space-y-3 text-xs">
                     <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-200/60 dark:bg-slate-950 border border-slate-300/80 dark:border-slate-800/60 p-2.5">
                       <div>
-                        <span className="text-slate-500 block">Load (1m)</span>
+                        <span className="text-slate-500 block">
+                          {h.cpu_pct !== null && h.cpu_pct !== undefined ? "CPU" : "Load (1m)"}
+                        </span>
                         <span
                           className={`font-medium ${
-                            h.load_1m !== undefined && h.cpu_cores && h.load_1m > h.cpu_cores
-                              ? "text-amber-600 dark:text-amber-400"
-                              : "text-slate-800 dark:text-slate-200"
+                            h.cpu_pct !== null && h.cpu_pct !== undefined
+                              ? h.cpu_pct >= 90
+                                ? "text-rose-600 dark:text-rose-400"
+                                : h.cpu_pct >= 80
+                                  ? "text-amber-600 dark:text-amber-400"
+                                  : "text-slate-800 dark:text-slate-200"
+                              : h.load_1m !== undefined && h.cpu_cores && h.load_1m > h.cpu_cores
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-slate-800 dark:text-slate-200"
                           }`}
                         >
-                          {h.load_1m?.toFixed(2)} / {h.cpu_cores}c
+                          {h.cpu_pct !== null && h.cpu_pct !== undefined
+                            ? `${h.cpu_pct}% / ${h.cpu_cores}c`
+                            : `${h.load_1m?.toFixed(2)} / ${h.cpu_cores}c`}
                         </span>
                       </div>
                       <div>
@@ -436,6 +472,48 @@ export function DashboardView({
                       </div>
                     )}
 
+                    {h.gpus && h.gpus.length > 0 && (
+                      <div className="space-y-2 pt-0.5">
+                        {h.gpus.map((gpu, idx) => {
+                          const vramPct =
+                            gpu.mem_total_mb > 0
+                              ? Math.round((gpu.mem_used_mb / gpu.mem_total_mb) * 100)
+                              : 0;
+                          return (
+                            <div
+                              key={`${gpu.name}-${idx}`}
+                              className="rounded-xl border border-slate-300/80 dark:border-slate-800/70 bg-slate-200/50 dark:bg-slate-950/70 p-2.5 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-200 truncate">
+                                  <Cpu className="h-3 w-3 text-emerald-500 shrink-0" aria-hidden="true" />
+                                  <span className="truncate">{gpu.name}</span>
+                                </span>
+                                <span className="shrink-0 font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                                  {gpu.util_pct}% •{" "}
+                                  <span className={tempTextClass(gpu.temp_c)}>{gpu.temp_c}°C</span>
+                                </span>
+                              </div>
+                              <div>
+                                <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-400 mb-0.5">
+                                  <span>VRAM</span>
+                                  <span>
+                                    {gpu.mem_used_mb} / {gpu.mem_total_mb} MB ({vramPct}%)
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full rounded-full bg-slate-300/70 dark:bg-slate-800 overflow-hidden">
+                                  <div
+                                    className={`h-full transition-all ${usageBarClass(vramPct, "bg-emerald-500")}`}
+                                    style={{ width: `${Math.min(100, vramPct)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     {h.zfs_pools && h.zfs_pools.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
                         {h.zfs_pools.map((pool) => {
@@ -498,6 +576,40 @@ export function DashboardView({
                   <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                   Files
                 </button>
+                {host.os_family === "windows" && h?.online && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={powerBusyId === host.id}
+                      onClick={() => setPowerConfirm({ host, action: "sleep" })}
+                      title="Suspend (Sleep)"
+                      aria-label={`Sleep ${host.name}`}
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 p-2 text-amber-700 dark:text-amber-300 hover:border-amber-500 disabled:opacity-50 transition"
+                    >
+                      <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={powerBusyId === host.id}
+                      onClick={() => setPowerConfirm({ host, action: "reboot" })}
+                      title="Reboot"
+                      aria-label={`Reboot ${host.name}`}
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 p-2 text-slate-700 dark:text-slate-300 hover:border-cyan-500 disabled:opacity-50 transition"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={powerBusyId === host.id}
+                      onClick={() => setPowerConfirm({ host, action: "shutdown" })}
+                      title="Shutdown"
+                      aria-label={`Shutdown ${host.name}`}
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 p-2 text-rose-700 dark:text-rose-400 hover:border-rose-500 disabled:opacity-50 transition"
+                    >
+                      <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -581,6 +693,27 @@ export function DashboardView({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={powerConfirm !== null}
+        title={
+          powerConfirm
+            ? `${powerConfirm.action.charAt(0).toUpperCase() + powerConfirm.action.slice(1)} ${powerConfirm.host.name}`
+            : ""
+        }
+        message={
+          powerConfirm
+            ? `Are you sure you want to ${powerConfirm.action} Windows host "${powerConfirm.host.name}" (${powerConfirm.host.hostname})?`
+            : ""
+        }
+        confirmLabel={
+          powerConfirm
+            ? powerConfirm.action.charAt(0).toUpperCase() + powerConfirm.action.slice(1)
+            : "Confirm"
+        }
+        danger={powerConfirm?.action === "shutdown"}
+        onConfirm={() => void handlePowerConfirm()}
+        onCancel={() => setPowerConfirm(null)}
+      />
     </div>
   );
 }

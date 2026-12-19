@@ -46,6 +46,7 @@ export function SystemView({
   const [subTab, setSubTab] = useState<SubTab>("services");
   const hostId = selectedHostId;
   const activeHost = hosts.find((h) => h.id === hostId) ?? null;
+  const isWindowsHost = activeHost?.os_family === "windows";
 
   const [services, setServices] = useState<SystemdService[]>([]);
   const [filter, setFilter] = useState("");
@@ -239,6 +240,7 @@ export function SystemView({
   }
 
   useEffect(() => {
+    if (isWindowsHost) return;
     if (subTab === "services") void loadServices();
     if (subTab === "timers") void loadTimers();
     if (subTab === "cron") void loadCron();
@@ -250,7 +252,7 @@ export function SystemView({
       updatesAbortRef.current?.abort();
       logsAbortRef.current?.abort();
     };
-  }, [subTab, loadServices, loadTimers, loadCron, loadUpdates]);
+  }, [isWindowsHost, subTab, loadServices, loadTimers, loadCron, loadUpdates]);
 
   async function executeServiceAction(unit: string, action: "start" | "stop" | "restart") {
     markBusy(unit, true);
@@ -389,13 +391,21 @@ export function SystemView({
         )}
       </div>
 
-      {subTab === "services" && hosts.length === 0 && (
+      {isWindowsHost && (
+        <div className="rounded-2xl border border-amber-300/80 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/30 p-5 text-sm text-amber-900 dark:text-amber-200">
+          Systemd, Timers, Cron, and APT updates are Linux-only tools and are not available for{" "}
+          <strong>{activeHost?.name}</strong> (Windows). Select a Linux node above or use the
+          PowerShell terminal.
+        </div>
+      )}
+
+      {!isWindowsHost && subTab === "services" && hosts.length === 0 && (
         <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
           Add a host in Settings first to inspect systemd services.
         </div>
       )}
 
-      {subTab === "services" && hosts.length > 0 && (
+      {!isWindowsHost && subTab === "services" && hosts.length > 0 && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <input
@@ -500,13 +510,13 @@ export function SystemView({
         </div>
       )}
 
-      {subTab === "timers" && hosts.length === 0 && (
+      {!isWindowsHost && subTab === "timers" && hosts.length === 0 && (
         <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
           Add a host in Settings first to inspect systemd timers.
         </div>
       )}
 
-      {subTab === "timers" && hosts.length > 0 && (
+      {!isWindowsHost && subTab === "timers" && hosts.length > 0 && (
         <div className="space-y-3">
           <input
             aria-label="Filter systemd timers"
@@ -565,13 +575,13 @@ export function SystemView({
         </div>
       )}
 
-      {subTab === "cron" && hosts.length === 0 && (
+      {!isWindowsHost && subTab === "cron" && hosts.length === 0 && (
         <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
           Add a host in Settings first to view cron jobs.
         </div>
       )}
 
-      {subTab === "cron" && hosts.length > 0 && (
+      {!isWindowsHost && subTab === "cron" && hosts.length > 0 && (
         <div className="space-y-2">
           {cronError && (
             <div className="rounded-xl border border-rose-300 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
@@ -586,13 +596,13 @@ export function SystemView({
         </div>
       )}
 
-      {subTab === "updates" && hosts.length === 0 && (
+      {!isWindowsHost && subTab === "updates" && hosts.length === 0 && (
         <div className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
           Add a host in Settings first to check OS package updates.
         </div>
       )}
 
-      {subTab === "updates" && hosts.length > 0 && (
+      {!isWindowsHost && subTab === "updates" && hosts.length > 0 && (
         <div className="space-y-3">
           {updates?.reboot_required && (
             <div className="flex items-center gap-2 rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
