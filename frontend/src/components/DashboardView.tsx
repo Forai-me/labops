@@ -500,17 +500,39 @@ export function DashboardView({
                   {allDisks.length > 0 ? (
                     <>
                       {isHero && allDisks.length > 2 ? (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          {allDisks.map((d) => (
-                            <DiskRing
-                              key={d.mount}
-                              mount={d.mount}
-                              usedGb={d.used_gb}
-                              totalGb={d.total_gb}
-                              pct={d.pct}
-                            />
-                          ))}
-                        </div>
+                        <>
+                          <div className="hidden sm:grid sm:grid-cols-4 gap-2">
+                            {allDisks.map((d) => (
+                              <DiskRing
+                                key={d.mount}
+                                mount={d.mount}
+                                usedGb={d.used_gb}
+                                totalGb={d.total_gb}
+                                pct={d.pct}
+                              />
+                            ))}
+                          </div>
+                          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:hidden">
+                            {allDisks.map((d) => (
+                              <div key={d.mount} className="min-w-0">
+                                <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1 gap-1.5">
+                                  <span className="font-mono truncate" title={d.mount}>
+                                    {d.mount}
+                                  </span>
+                                  <span className="shrink-0 tabular-nums text-[11px]">
+                                    {d.used_gb}/{d.total_gb}G ({d.pct}%)
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                  <div
+                                    className={`h-full transition-all ${usageBarClass(d.pct, "bg-indigo-500")}`}
+                                    style={{ width: `${Math.min(100, d.pct)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </>
                       ) : (
                         <div
                           className={
