@@ -273,3 +273,45 @@ export interface ApiToken {
 export interface ApiTokenCreated extends ApiToken {
   token: string;
 }
+
+export interface WolDevice {
+  id: number;
+  name: string;
+  mac_address: string;
+  ip_address: string;
+  broadcast: string;
+  port: number;
+  relay_host_id: number | null;
+  relay_host_name: string | null;
+  host_id: number | null;
+  host_name: string | null;
+  description: string;
+  last_wake_at: string | null;
+  created_at: string;
+}
+
+export interface WolDeviceInput {
+  name: string;
+  mac_address: string;
+  ip_address: string;
+  broadcast: string;
+  port: number;
+  relay_host_id: number | null;
+  host_id: number | null;
+  description: string;
+}
+
+export interface WolWakeResult {
+  ok: boolean;
+  device_id: number;
+  name: string;
+  mac_address: string;
+  relay_host_id: number;
+  last_wake_at: string;
+}
+
+export interface WolProbeResult {
+  device_id: number;
+  online: boolean;
+  method: string;
+}

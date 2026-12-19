@@ -3,9 +3,15 @@ import {
   FluentSync,
   FluentTerminal,
 } from "@react-symbols/icons/fluent";
-import { FolderOpen, Server, Thermometer } from "lucide-react";
-import { apiGetHostHealth, isAbortError } from "../api";
-import type { Host, HostHealth } from "../types";
+import { FolderOpen, Power, Server, Thermometer } from "lucide-react";
+import {
+  apiGetHostHealth,
+  apiListWolDevices,
+  apiProbeWolDevice,
+  apiWakeWolDevice,
+  isAbortError,
+} from "../api";
+import type { Host, HostHealth, WolDevice } from "../types";
 
 interface DashboardViewProps {
   hosts: Host[];
@@ -47,8 +53,46 @@ export function DashboardView({
 }: DashboardViewProps) {
   const [healthMap, setHealthMap] = useState<Record<number, HostHealth>>({});
   const [loadingMap, setLoadingMap] = useState<Record<number, boolean>>({});
+  const [wolDevices, setWolDevices] = useState<WolDevice[]>([]);
+  const [wolOnlineMap, setWolOnlineMap] = useState<Record<number, boolean>>({});
+  const [wolBusyMap, setWolBusyMap] = useState<Record<number, boolean>>({});
+  const [wakingDevices, setWakingDevices] = useState<Record<number, boolean>>({});
+  const [wolError, setWolError] = useState("");
   const [autoRefreshSec, setAutoRefreshSec] = useState<AutoRefreshSec>(0);
   const controllersRef = useRef<Map<number, AbortController>>(new Map());
+  const pollTimersRef = useRef<Map<number, number>>(new Map());
+
+  const wolByHostId = new Map<number, WolDevice>();
+  const standaloneWol: WolDevice[] = [];
+  for (const d of wolDevices) {
+    if (d.host_id !== null) {
+      wolByHostId.set(d.host_id, d);
+    } else {
+      standaloneWol.push(d);
+    }
+  }
+
+  const refreshWolDevices = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const list = await apiListWolDevices(signal);
+      if (!signal?.aborted) setWolDevices(list);
+    } catch {
+      // Ignore transient WoL list errors on dashboard load
+    }
+  }, []);
+
+  const probeWol = useCallback(async (deviceId: number) => {
+    setWolBusyMap((prev) => ({ ...prev, [deviceId]: true }));
+    try {
+      const res = await apiProbeWolDevice(deviceId);
+      setWolOnlineMap((prev) => ({ ...prev, [deviceId]: res.online }));
+      return res.online;
+    } catch {
+      return false;
+    } finally {
+      setWolBusyMap((prev) => ({ ...prev, [deviceId]: false }));
+    }
+  }, []);
 
   const refreshHost = useCallback(async (hostId: number) => {
     controllersRef.current.get(hostId)?.abort();
@@ -83,12 +127,58 @@ export function DashboardView({
 
   useEffect(() => {
     refreshAll();
+    const wolCtrl = new AbortController();
+    void refreshWolDevices(wolCtrl.signal);
     const controllers = controllersRef.current;
+    const pollTimers = pollTimersRef.current;
     return () => {
+      wolCtrl.abort();
       controllers.forEach((ctrl) => ctrl.abort());
       controllers.clear();
+      pollTimers.forEach((timerId) => window.clearInterval(timerId));
+      pollTimers.clear();
     };
-  }, [refreshAll]);
+  }, [refreshAll, refreshWolDevices]);
+
+  const handleWake = useCallback(
+    async (device: WolDevice) => {
+      setWolError("");
+      setWakingDevices((prev) => ({ ...prev, [device.id]: true }));
+      try {
+        await apiWakeWolDevice(device.id);
+      } catch (err) {
+        setWakingDevices((prev) => ({ ...prev, [device.id]: false }));
+        setWolError(err instanceof Error ? err.message : "Failed to send Wake-on-LAN packet");
+        return;
+      }
+
+      const existing = pollTimersRef.current.get(device.id);
+      if (existing) window.clearInterval(existing);
+
+      let attempts = 0;
+      const maxAttempts = 12;
+      const timerId = window.setInterval(async () => {
+        attempts += 1;
+        const online = await probeWol(device.id);
+        if (online) {
+          window.clearInterval(timerId);
+          pollTimersRef.current.delete(device.id);
+          setWakingDevices((prev) => ({ ...prev, [device.id]: false }));
+          if (device.host_id !== null) {
+            void refreshHost(device.host_id);
+          }
+          return;
+        }
+        if (attempts >= maxAttempts) {
+          window.clearInterval(timerId);
+          pollTimersRef.current.delete(device.id);
+          setWakingDevices((prev) => ({ ...prev, [device.id]: false }));
+        }
+      }, 3000);
+      pollTimersRef.current.set(device.id, timerId);
+    },
+    [probeWol, refreshHost]
+  );
 
   useEffect(() => {
     if (autoRefreshSec === 0 || hosts.length === 0) return;
@@ -170,6 +260,8 @@ export function DashboardView({
         {hosts.map((host) => {
           const h = healthMap[host.id];
           const isLoading = loadingMap[host.id];
+          const wol = wolByHostId.get(host.id);
+          const isWaking = wol ? Boolean(wakingDevices[wol.id]) : false;
           const memPct =
             h?.mem_total_mb && h.mem_used_mb !== undefined
               ? Math.round((h.mem_used_mb / h.mem_total_mb) * 100)
@@ -191,6 +283,16 @@ export function DashboardView({
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
                           online
+                        </span>
+                      ) : isWaking ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-cyan-100 dark:bg-cyan-950 px-2 py-0.5 text-[11px] font-medium text-cyan-700 dark:text-cyan-300">
+                          <span className="h-1.5 w-1.5 rounded-full bg-cyan-500 animate-pulse" />
+                          waking...
+                        </span>
+                      ) : wol ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
+                          sleeping
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 dark:bg-rose-950 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-400">
@@ -355,14 +457,31 @@ export function DashboardView({
                       </div>
                     )}
                   </div>
-                ) : h?.error ? (
+                ) : h?.error && !wol ? (
                   <p className="mt-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 p-2 text-xs text-rose-700 dark:text-rose-300 break-all">
                     {h.error}
+                  </p>
+                ) : h?.error && wol ? (
+                  <p className="mt-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 p-2 text-xs text-amber-800 dark:text-amber-300">
+                    {isWaking
+                      ? "Magic packet sent — waiting for host to come online..."
+                      : "Host is asleep or unreachable. Click Wake to send a magic packet."}
                   </p>
                 ) : null}
               </div>
 
               <div className="flex items-center gap-2">
+                {wol && !h?.online && (
+                  <button
+                    type="button"
+                    disabled={!wol.relay_host_id || isWaking}
+                    onClick={() => void handleWake(wol)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500/20 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-500 hover:text-white disabled:opacity-50 transition"
+                  >
+                    <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                    {isWaking ? "Waking..." : "Wake"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onOpenTerminal(host.id)}
@@ -384,6 +503,84 @@ export function DashboardView({
           );
         })}
       </div>
+
+      {wolError && (
+        <div className="rounded-xl border border-rose-300 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+          {wolError}
+        </div>
+      )}
+
+      {standaloneWol.length > 0 && (
+        <div className="space-y-2.5 pt-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Wake-on-LAN Devices
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Standalone devices woken via SSH relay
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {standaloneWol.map((d) => {
+              const online = wolOnlineMap[d.id];
+              const isWaking = Boolean(wakingDevices[d.id]);
+              const isChecking = Boolean(wolBusyMap[d.id]);
+              return (
+                <div
+                  key={d.id}
+                  className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-4 flex items-center justify-between gap-3 shadow-sm dark:shadow-none"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                        {d.name}
+                      </span>
+                      {isWaking ? (
+                        <span className="rounded-full bg-cyan-100 dark:bg-cyan-950 px-2 py-0.5 text-[10px] font-medium text-cyan-700 dark:text-cyan-300">
+                          waking...
+                        </span>
+                      ) : online === true ? (
+                        <span className="rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                          online
+                        </span>
+                      ) : online === false ? (
+                        <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                          sleeping
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                      {d.mac_address}
+                      {d.ip_address ? ` • ${d.ip_address}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {d.ip_address && (
+                      <button
+                        type="button"
+                        disabled={isChecking}
+                        onClick={() => void probeWol(d.id)}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:border-cyan-500 disabled:opacity-50 transition"
+                      >
+                        {isChecking ? "..." : "Ping"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!d.relay_host_id || isWaking}
+                      onClick={() => void handleWake(d)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-500 hover:text-white disabled:opacity-50 transition"
+                    >
+                      <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                      Wake
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

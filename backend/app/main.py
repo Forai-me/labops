@@ -27,6 +27,7 @@ from app.routers import (
     system_ops,
     terminal,
     tokens,
+    wol,
 )
 from app.ssh_service import ensure_ssh_keypair, ssh_pool
 
@@ -139,6 +140,7 @@ app.include_router(system_ops.router)
 app.include_router(audit.router)
 app.include_router(tokens.router)
 app.include_router(summary.router)
+app.include_router(wol.router)
 app.include_router(terminal.router)
 
 

@@ -2,6 +2,7 @@ import type { HostInput } from "../../types";
 
 export type SettingsSubTab =
   | "hosts"
+  | "wol"
   | "security"
   | "commands"
   | "protected"

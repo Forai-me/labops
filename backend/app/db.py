@@ -102,6 +102,22 @@ CREATE TABLE IF NOT EXISTS file_bookmarks (
     UNIQUE(host_id, path),
     FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS wol_devices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    mac_address TEXT NOT NULL,
+    ip_address TEXT NOT NULL DEFAULT '',
+    broadcast TEXT NOT NULL DEFAULT '255.255.255.255',
+    port INTEGER NOT NULL DEFAULT 9,
+    relay_host_id INTEGER,
+    host_id INTEGER UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    last_wake_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    FOREIGN KEY (relay_host_id) REFERENCES hosts(id) ON DELETE SET NULL,
+    FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE SET NULL
+);
 """
 
 DEFAULT_COMMANDS = [
@@ -260,6 +276,28 @@ async def init_db() -> None:
                 """
             )
             await db.execute("PRAGMA user_version = 4")
+
+        if user_version < 5:
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS wol_devices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE,
+                    mac_address TEXT NOT NULL,
+                    ip_address TEXT NOT NULL DEFAULT '',
+                    broadcast TEXT NOT NULL DEFAULT '255.255.255.255',
+                    port INTEGER NOT NULL DEFAULT 9,
+                    relay_host_id INTEGER,
+                    host_id INTEGER UNIQUE,
+                    description TEXT NOT NULL DEFAULT '',
+                    last_wake_at TEXT,
+                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                    FOREIGN KEY (relay_host_id) REFERENCES hosts(id) ON DELETE SET NULL,
+                    FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE SET NULL
+                )
+                """
+            )
+            await db.execute("PRAGMA user_version = 5")
 
         cursor = await db.execute("SELECT COUNT(*) FROM quick_commands")
         row = await cursor.fetchone()

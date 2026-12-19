@@ -29,6 +29,10 @@ import type {
   SystemUpdates,
   TwoFactorSetup,
   ValidateResponse,
+  WolDevice,
+  WolDeviceInput,
+  WolProbeResult,
+  WolWakeResult,
 } from "./types";
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -491,3 +495,33 @@ export const apiCreateToken = (name: string) =>
 
 export const apiRevokeToken = (id: number) =>
   request<{ ok: boolean; id: number }>(`/api/tokens/${id}`, { method: "DELETE" });
+
+export const apiListWolDevices = (signal?: AbortSignal) =>
+  request<WolDevice[]>("/api/wol", { signal });
+
+export const apiCreateWolDevice = (device: WolDeviceInput) =>
+  request<WolDevice>("/api/wol", {
+    method: "POST",
+    body: JSON.stringify(device),
+  });
+
+export const apiUpdateWolDevice = (id: number, device: WolDeviceInput) =>
+  request<WolDevice>(`/api/wol/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(device),
+  });
+
+export const apiDeleteWolDevice = (id: number) =>
+  request<{ ok: boolean; id: number }>(`/api/wol/${id}`, { method: "DELETE" });
+
+export const apiLookupWolMac = (relayHostId: number, ipAddress: string) =>
+  request<{ ip_address: string; mac_address: string | null }>("/api/wol/lookup-mac", {
+    method: "POST",
+    body: JSON.stringify({ relay_host_id: relayHostId, ip_address: ipAddress }),
+  });
+
+export const apiWakeWolDevice = (id: number) =>
+  request<WolWakeResult>(`/api/wol/${id}/wake`, { method: "POST" });
+
+export const apiProbeWolDevice = (id: number, signal?: AbortSignal) =>
+  request<WolProbeResult>(`/api/wol/${id}/probe`, { method: "POST", signal });
