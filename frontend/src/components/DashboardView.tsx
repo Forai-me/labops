@@ -282,7 +282,11 @@ export function DashboardView({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div
+        className={`grid grid-cols-1 gap-4 items-start ${
+          hosts.length === 4 ? "md:grid-cols-2" : "md:grid-cols-2 xl:grid-cols-3"
+        }`}
+      >
         {hosts.map((host) => {
           const h = healthMap[host.id];
           const isLoading = loadingMap[host.id];
@@ -435,15 +439,21 @@ export function DashboardView({
                     </div>
 
                     {h.disks && h.disks.length > 0 ? (
-                      <div className="space-y-2">
+                      <div
+                        className={
+                          h.disks.length > 1
+                            ? "grid grid-cols-2 gap-x-4 gap-y-2"
+                            : "space-y-2"
+                        }
+                      >
                         {h.disks.map((d) => (
-                          <div key={d.mount}>
-                            <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1 gap-2">
+                          <div key={d.mount} className="min-w-0">
+                            <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1 gap-1.5">
                               <span className="font-mono truncate" title={d.mount}>
-                                Disk ({d.mount})
+                                {d.mount}
                               </span>
-                              <span className="shrink-0">
-                                {d.used_gb} / {d.total_gb} GB ({d.pct}%)
+                              <span className="shrink-0 tabular-nums text-[11px]">
+                                {d.used_gb}/{d.total_gb}G ({d.pct}%)
                               </span>
                             </div>
                             <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
