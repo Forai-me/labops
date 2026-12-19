@@ -124,13 +124,17 @@ function parentDir(path: string): string {
 }
 
 function normalizePathInput(raw: string): string {
-  const trimmed = raw.trim();
+  const trimmed = raw.trim().replace(/\\/g, "/");
   if (!trimmed) return "/";
   const withSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  if (withSlash.length > 1 && withSlash.endsWith("/")) {
-    return withSlash.replace(/\/+$/, "") || "/";
+  const collapsed = withSlash.replace(/\/{2,}/g, "/");
+  if (/^\/[A-Za-z]:\/?$/.test(collapsed)) {
+    return `${collapsed.slice(0, 2).toUpperCase()}:/`;
   }
-  return withSlash;
+  if (collapsed.length > 1 && collapsed.endsWith("/")) {
+    return collapsed.replace(/\/+$/, "") || "/";
+  }
+  return collapsed;
 }
 
 function isItemReadOnly(item: { readonly?: boolean; writable?: boolean }): boolean {
@@ -1308,11 +1312,11 @@ export function FilesView({
                 <button
                   type="button"
                   onClick={() => void navigateToRoot("/")}
-                  className="text-slate-500 hover:text-cyan-700 dark:hover:text-cyan-300"
+                  className="inline-flex items-center justify-center rounded-md border border-slate-300 dark:border-slate-700 bg-slate-200/70 dark:bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:border-cyan-500 hover:text-cyan-700 dark:hover:text-cyan-300 transition min-h-[26px]"
                   title="Jump to root /"
                   aria-label="Jump to root directory"
                 >
-                  /
+                  Root /
                 </button>
               )}
             </div>

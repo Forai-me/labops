@@ -12,6 +12,7 @@ import {
   apiWakeWolDevice,
   isAbortError,
 } from "../api";
+import { useDashboardLayout } from "../hooks/useDashboardLayout";
 import type { Host, HostHealth, PowerAction, WolDevice } from "../types";
 import { ConfirmDialog } from "./Modal";
 
@@ -65,7 +66,9 @@ export function DashboardView({
     action: PowerAction;
   } | null>(null);
   const [powerBusyId, setPowerBusyId] = useState<number | null>(null);
+  const [expandedDiskHosts, setExpandedDiskHosts] = useState<Record<number, boolean>>({});
   const [autoRefreshSec, setAutoRefreshSec] = useState<AutoRefreshSec>(0);
+  const { layout } = useDashboardLayout();
   const controllersRef = useRef<Map<number, AbortController>>(new Map());
   const pollTimersRef = useRef<Map<number, number>>(new Map());
 
@@ -237,6 +240,410 @@ export function DashboardView({
     );
   }
 
+  const isHeroCandidate = (host: Host): boolean => {
+    const h = healthMap[host.id];
+    return (
+      host.os_family === "windows" ||
+      (h?.gpus?.length ?? 0) > 0 ||
+      (h?.disks?.length ?? 0) > 2
+    );
+  };
+
+  const heroHosts = layout === "hero" ? hosts.filter(isHeroCandidate) : [];
+  const serverHosts =
+    layout === "hero" ? hosts.filter((host) => !isHeroCandidate(host)) : hosts;
+
+  const renderHostCard = (host: Host, isHero: boolean) => {
+    const h = healthMap[host.id];
+    const isLoading = loadingMap[host.id];
+    const wol = wolByHostId.get(host.id);
+    const isWaking = wol ? Boolean(wakingDevices[wol.id]) : false;
+    const memPct =
+      h?.mem_total_mb && h.mem_used_mb !== undefined
+        ? Math.round((h.mem_used_mb / h.mem_total_mb) * 100)
+        : 0;
+    const allDisks = h?.disks ?? [];
+    const disksExpanded = Boolean(expandedDiskHosts[host.id]);
+    const isCompact = layout === "compact";
+    const visibleDisks =
+      isCompact && !disksExpanded && allDisks.length > 1 ? allDisks.slice(0, 1) : allDisks;
+    const hiddenDiskCount = isCompact ? Math.max(0, allDisks.length - visibleDisks.length) : 0;
+
+    return (
+      <div
+        key={host.id}
+        className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-4 flex flex-col justify-between gap-4 shadow-sm dark:shadow-none"
+      >
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-semibold text-slate-900 dark:text-white">{host.name}</h3>
+                {isLoading ? (
+                  <span className="text-xs text-slate-500">checking...</span>
+                ) : h?.online ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
+                    online
+                  </span>
+                ) : isWaking ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-cyan-100 dark:bg-cyan-950 px-2 py-0.5 text-[11px] font-medium text-cyan-700 dark:text-cyan-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-cyan-500 animate-pulse" />
+                    waking...
+                  </span>
+                ) : wol ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
+                    sleeping
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 dark:bg-rose-950 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-400">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500 dark:bg-rose-400" />
+                    offline
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                {host.username}@{host.hostname}:{host.port}
+              </p>
+              <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                <span className="rounded bg-slate-200/80 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-600 dark:text-slate-400">
+                  {host.os_family}
+                </span>
+                {host.has_docker && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenHostTab?.(host.id, "docker")}
+                    className="rounded bg-sky-100 dark:bg-sky-950/80 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300 hover:ring-1 hover:ring-sky-400 transition"
+                  >
+                    Docker
+                  </button>
+                )}
+                {host.has_proxmox && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenHostTab?.(host.id, "proxmox")}
+                    className="rounded bg-amber-100 dark:bg-amber-950/80 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300 hover:ring-1 hover:ring-amber-400 transition"
+                  >
+                    Proxmox
+                  </button>
+                )}
+                {host.has_gpio && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenHostTab?.(host.id, "gpio")}
+                    className="rounded bg-emerald-100 dark:bg-emerald-950/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300 hover:ring-1 hover:ring-emerald-400 transition"
+                  >
+                    GPIO
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void refreshHost(host.id)}
+              title="Refresh host"
+              aria-label={`Refresh ${host.name}`}
+              className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-200/80 dark:hover:bg-slate-800 hover:text-cyan-600 dark:hover:text-cyan-400 transition"
+            >
+              <FluentSync
+                className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+
+          {h?.online ? (
+            <div
+              className={`mt-4 text-xs ${
+                isHero
+                  ? `grid grid-cols-1 gap-4 ${
+                      h.gpus && h.gpus.length > 0 ? "lg:grid-cols-3" : "lg:grid-cols-2"
+                    } items-start`
+                  : "space-y-3"
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-200/60 dark:bg-slate-950 border border-slate-300/80 dark:border-slate-800/60 p-2.5">
+                  <div>
+                    <span className="text-slate-500 block">
+                      {h.cpu_pct !== null && h.cpu_pct !== undefined ? "CPU" : "Load (1m)"}
+                    </span>
+                    <span
+                      className={`font-medium ${
+                        h.cpu_pct !== null && h.cpu_pct !== undefined
+                          ? h.cpu_pct >= 90
+                            ? "text-rose-600 dark:text-rose-400"
+                            : h.cpu_pct >= 80
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-slate-800 dark:text-slate-200"
+                          : h.load_1m !== undefined && h.cpu_cores && h.load_1m > h.cpu_cores
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-slate-800 dark:text-slate-200"
+                      }`}
+                    >
+                      {h.cpu_pct !== null && h.cpu_pct !== undefined
+                        ? `${h.cpu_pct}% / ${h.cpu_cores}c`
+                        : `${h.load_1m?.toFixed(2)} / ${h.cpu_cores}c`}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Uptime</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200">
+                      {formatUptime(h.uptime_seconds)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 flex items-center gap-1">
+                      <Thermometer className="h-3 w-3" /> Temp
+                    </span>
+                    <span className={`font-medium ${tempTextClass(h.temp_c)}`}>
+                      {h.temp_c !== null && h.temp_c !== undefined ? `${h.temp_c}°C` : "—"}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1">
+                    <span>RAM</span>
+                    <span className="tabular-nums">
+                      {h.mem_used_mb} / {h.mem_total_mb} MB ({memPct}%)
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${usageBarClass(memPct, "bg-cyan-500")}`}
+                      style={{ width: `${Math.min(100, memPct)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {allDisks.length > 0 ? (
+                  <>
+                    <div
+                      className={
+                        visibleDisks.length > 1
+                          ? "grid grid-cols-2 gap-x-4 gap-y-2"
+                          : "space-y-2"
+                      }
+                    >
+                      {visibleDisks.map((d) => (
+                        <div key={d.mount} className="min-w-0">
+                          <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1 gap-1.5">
+                            <span className="font-mono truncate" title={d.mount}>
+                              {allDisks.length === 1 ? `Disk (${d.mount})` : d.mount}
+                            </span>
+                            <span className="shrink-0 tabular-nums text-[11px]">
+                              {d.used_gb}/{d.total_gb}G ({d.pct}%)
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full transition-all ${usageBarClass(d.pct, "bg-indigo-500")}`}
+                              style={{ width: `${Math.min(100, d.pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {isCompact && allDisks.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedDiskHosts((prev) => ({
+                            ...prev,
+                            [host.id]: !prev[host.id],
+                          }))
+                        }
+                        className="text-[11px] font-medium text-cyan-700 dark:text-cyan-400 hover:underline"
+                      >
+                        {disksExpanded ? "Hide extra disks" : `+${hiddenDiskCount} more disks`}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div>
+                    <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1">
+                      <span>Disk (/)</span>
+                      <span className="tabular-nums">
+                        {h.disk_used_gb} / {h.disk_total_gb} GB ({h.disk_pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full transition-all ${usageBarClass(h.disk_pct ?? 0, "bg-indigo-500")}`}
+                        style={{ width: `${Math.min(100, h.disk_pct ?? 0)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {h.zfs_pools && h.zfs_pools.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {h.zfs_pools.map((pool) => {
+                      const healthy = pool.health.toUpperCase() === "ONLINE";
+                      return (
+                        <span
+                          key={pool.name}
+                          title={`ZFS ${pool.name}: ${pool.alloc} / ${pool.size} (${pool.cap})`}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] ${
+                            healthy
+                              ? "border-emerald-300 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
+                              : "border-rose-300 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300"
+                          }`}
+                        >
+                          ZFS:{pool.name} {pool.health} ({pool.cap})
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {h.gpus && h.gpus.length > 0 && (
+                <div className="space-y-2">
+                  {h.gpus.map((gpu, idx) => {
+                    const vramPct =
+                      gpu.mem_total_mb > 0
+                        ? Math.round((gpu.mem_used_mb / gpu.mem_total_mb) * 100)
+                        : 0;
+                    if (isCompact) {
+                      return (
+                        <div
+                          key={`${gpu.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-300/80 dark:border-slate-800/70 bg-slate-200/50 dark:bg-slate-950/70 px-2.5 py-1.5 text-[11px]"
+                        >
+                          <span className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-200 truncate">
+                            <Cpu className="h-3 w-3 text-emerald-500 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{gpu.name}</span>
+                          </span>
+                          <span className="shrink-0 font-mono text-slate-600 dark:text-slate-400">
+                            {gpu.util_pct}% ·{" "}
+                            <span className={tempTextClass(gpu.temp_c)}>{gpu.temp_c}°C</span> ·{" "}
+                            {(gpu.mem_used_mb / 1024).toFixed(1)}/
+                            {(gpu.mem_total_mb / 1024).toFixed(0)}G
+                          </span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        key={`${gpu.name}-${idx}`}
+                        className="rounded-xl border border-slate-300/80 dark:border-slate-800/70 bg-slate-200/50 dark:bg-slate-950/70 p-2.5 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-200 truncate">
+                            <Cpu className="h-3 w-3 text-emerald-500 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{gpu.name}</span>
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                            {gpu.util_pct}% •{" "}
+                            <span className={tempTextClass(gpu.temp_c)}>{gpu.temp_c}°C</span>
+                          </span>
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-400 mb-0.5">
+                            <span>VRAM</span>
+                            <span className="tabular-nums">
+                              {gpu.mem_used_mb} / {gpu.mem_total_mb} MB ({vramPct}%)
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-slate-300/70 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full transition-all ${usageBarClass(vramPct, "bg-emerald-500")}`}
+                              style={{ width: `${Math.min(100, vramPct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : h?.error && !wol ? (
+            <p className="mt-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 p-2 text-xs text-rose-700 dark:text-rose-300 break-all">
+              {h.error}
+            </p>
+          ) : h?.error && wol ? (
+            <p className="mt-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 p-2 text-xs text-amber-800 dark:text-amber-300">
+              {isWaking
+                ? "Magic packet sent — waiting for host to come online..."
+                : "Host is asleep or unreachable. Click Wake to send a magic packet."}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {wol && !h?.online && (
+            <button
+              type="button"
+              disabled={!wol.relay_host_id || isWaking}
+              onClick={() => void handleWake(wol)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500/20 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-500 hover:text-white disabled:opacity-50 transition"
+            >
+              <Power className="h-3.5 w-3.5" aria-hidden="true" />
+              {isWaking ? "Waking..." : "Wake"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onOpenTerminal(host.id)}
+            className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-800 dark:text-white hover:bg-cyan-600 hover:text-white transition"
+          >
+            <FluentTerminal className="h-3.5 w-3.5" aria-hidden="true" />
+            Terminal
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenHostTab?.(host.id, "files")}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 hover:text-cyan-700 dark:hover:text-cyan-300 transition"
+          >
+            <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            Files
+          </button>
+          {host.os_family === "windows" && h?.online && (
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={powerBusyId === host.id}
+                onClick={() => setPowerConfirm({ host, action: "sleep" })}
+                title="Suspend (Sleep)"
+                aria-label={`Sleep ${host.name}`}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 p-2 text-amber-700 dark:text-amber-300 hover:border-amber-500 disabled:opacity-50 transition"
+              >
+                <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={powerBusyId === host.id}
+                onClick={() => setPowerConfirm({ host, action: "reboot" })}
+                title="Reboot"
+                aria-label={`Reboot ${host.name}`}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 p-2 text-slate-700 dark:text-slate-300 hover:border-cyan-500 disabled:opacity-50 transition"
+              >
+                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={powerBusyId === host.id}
+                onClick={() => setPowerConfirm({ host, action: "shutdown" })}
+                title="Shutdown"
+                aria-label={`Shutdown ${host.name}`}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 p-2 text-rose-700 dark:text-rose-400 hover:border-rose-500 disabled:opacity-50 transition"
+              >
+                <Power className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -282,349 +689,27 @@ export function DashboardView({
         </div>
       </div>
 
-      <div
-        className={`grid grid-cols-1 gap-4 items-start ${
-          hosts.length === 4 ? "md:grid-cols-2" : "md:grid-cols-2 xl:grid-cols-3"
-        }`}
-      >
-        {hosts.map((host) => {
-          const h = healthMap[host.id];
-          const isLoading = loadingMap[host.id];
-          const wol = wolByHostId.get(host.id);
-          const isWaking = wol ? Boolean(wakingDevices[wol.id]) : false;
-          const memPct =
-            h?.mem_total_mb && h.mem_used_mb !== undefined
-              ? Math.round((h.mem_used_mb / h.mem_total_mb) * 100)
-              : 0;
+      {heroHosts.length > 0 && (
+        <div className="space-y-4">
+          {heroHosts.map((host) => renderHostCard(host, true))}
+        </div>
+      )}
 
-          return (
-            <div
-              key={host.id}
-              className="rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 p-4 flex flex-col justify-between gap-4 shadow-sm dark:shadow-none"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-semibold text-slate-900 dark:text-white">{host.name}</h3>
-                      {isLoading ? (
-                        <span className="text-xs text-slate-500">checking...</span>
-                      ) : h?.online ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
-                          online
-                        </span>
-                      ) : isWaking ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-cyan-100 dark:bg-cyan-950 px-2 py-0.5 text-[11px] font-medium text-cyan-700 dark:text-cyan-300">
-                          <span className="h-1.5 w-1.5 rounded-full bg-cyan-500 animate-pulse" />
-                          waking...
-                        </span>
-                      ) : wol ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
-                          sleeping
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 dark:bg-rose-950 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-400">
-                          <span className="h-1.5 w-1.5 rounded-full bg-rose-500 dark:bg-rose-400" />
-                          offline
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                      {host.username}@{host.hostname}:{host.port}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                      <span className="rounded bg-slate-200/80 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-600 dark:text-slate-400">
-                        {host.os_family}
-                      </span>
-                      {host.has_docker && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenHostTab?.(host.id, "docker")}
-                          className="rounded bg-sky-100 dark:bg-sky-950/80 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300 hover:ring-1 hover:ring-sky-400 transition"
-                        >
-                          Docker
-                        </button>
-                      )}
-                      {host.has_proxmox && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenHostTab?.(host.id, "proxmox")}
-                          className="rounded bg-amber-100 dark:bg-amber-950/80 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300 hover:ring-1 hover:ring-amber-400 transition"
-                        >
-                          Proxmox
-                        </button>
-                      )}
-                      {host.has_gpio && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenHostTab?.(host.id, "gpio")}
-                          className="rounded bg-emerald-100 dark:bg-emerald-950/80 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300 hover:ring-1 hover:ring-emerald-400 transition"
-                        >
-                          GPIO
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => void refreshHost(host.id)}
-                    title="Refresh host"
-                    aria-label={`Refresh ${host.name}`}
-                    className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition"
-                  >
-                    <FluentSync
-                      className={`h-4 w-4 ${isLoading ? "animate-spin text-cyan-600 dark:text-cyan-400" : ""}`}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </div>
-
-                {h?.online ? (
-                  <div className="mt-4 space-y-3 text-xs">
-                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-200/60 dark:bg-slate-950 border border-slate-300/80 dark:border-slate-800/60 p-2.5">
-                      <div>
-                        <span className="text-slate-500 block">
-                          {h.cpu_pct !== null && h.cpu_pct !== undefined ? "CPU" : "Load (1m)"}
-                        </span>
-                        <span
-                          className={`font-medium ${
-                            h.cpu_pct !== null && h.cpu_pct !== undefined
-                              ? h.cpu_pct >= 90
-                                ? "text-rose-600 dark:text-rose-400"
-                                : h.cpu_pct >= 80
-                                  ? "text-amber-600 dark:text-amber-400"
-                                  : "text-slate-800 dark:text-slate-200"
-                              : h.load_1m !== undefined && h.cpu_cores && h.load_1m > h.cpu_cores
-                                ? "text-amber-600 dark:text-amber-400"
-                                : "text-slate-800 dark:text-slate-200"
-                          }`}
-                        >
-                          {h.cpu_pct !== null && h.cpu_pct !== undefined
-                            ? `${h.cpu_pct}% / ${h.cpu_cores}c`
-                            : `${h.load_1m?.toFixed(2)} / ${h.cpu_cores}c`}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block">Uptime</span>
-                        <span className="font-medium text-slate-800 dark:text-slate-200">
-                          {formatUptime(h.uptime_seconds)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 flex items-center gap-1">
-                          <Thermometer className="h-3 w-3" /> Temp
-                        </span>
-                        <span className={`font-medium ${tempTextClass(h.temp_c)}`}>
-                          {h.temp_c !== null && h.temp_c !== undefined ? `${h.temp_c}°C` : "—"}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1">
-                        <span>RAM</span>
-                        <span>
-                          {h.mem_used_mb} / {h.mem_total_mb} MB ({memPct}%)
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full transition-all ${usageBarClass(memPct, "bg-cyan-500")}`}
-                          style={{ width: `${Math.min(100, memPct)}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {h.disks && h.disks.length > 0 ? (
-                      <div
-                        className={
-                          h.disks.length > 1
-                            ? "grid grid-cols-2 gap-x-4 gap-y-2"
-                            : "space-y-2"
-                        }
-                      >
-                        {h.disks.map((d) => (
-                          <div key={d.mount} className="min-w-0">
-                            <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1 gap-1.5">
-                              <span className="font-mono truncate" title={d.mount}>
-                                {d.mount}
-                              </span>
-                              <span className="shrink-0 tabular-nums text-[11px]">
-                                {d.used_gb}/{d.total_gb}G ({d.pct}%)
-                              </span>
-                            </div>
-                            <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                              <div
-                                className={`h-full transition-all ${usageBarClass(d.pct, "bg-indigo-500")}`}
-                                style={{ width: `${Math.min(100, d.pct)}%` }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div>
-                        <div className="flex justify-between text-slate-600 dark:text-slate-400 mb-1">
-                          <span>Disk (/)</span>
-                          <span>
-                            {h.disk_used_gb} / {h.disk_total_gb} GB ({h.disk_pct}%)
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className={`h-full transition-all ${usageBarClass(h.disk_pct ?? 0, "bg-indigo-500")}`}
-                            style={{ width: `${Math.min(100, h.disk_pct ?? 0)}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {h.gpus && h.gpus.length > 0 && (
-                      <div className="space-y-2 pt-0.5">
-                        {h.gpus.map((gpu, idx) => {
-                          const vramPct =
-                            gpu.mem_total_mb > 0
-                              ? Math.round((gpu.mem_used_mb / gpu.mem_total_mb) * 100)
-                              : 0;
-                          return (
-                            <div
-                              key={`${gpu.name}-${idx}`}
-                              className="rounded-xl border border-slate-300/80 dark:border-slate-800/70 bg-slate-200/50 dark:bg-slate-950/70 p-2.5 space-y-1.5"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-200 truncate">
-                                  <Cpu className="h-3 w-3 text-emerald-500 shrink-0" aria-hidden="true" />
-                                  <span className="truncate">{gpu.name}</span>
-                                </span>
-                                <span className="shrink-0 font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                                  {gpu.util_pct}% •{" "}
-                                  <span className={tempTextClass(gpu.temp_c)}>{gpu.temp_c}°C</span>
-                                </span>
-                              </div>
-                              <div>
-                                <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-400 mb-0.5">
-                                  <span>VRAM</span>
-                                  <span>
-                                    {gpu.mem_used_mb} / {gpu.mem_total_mb} MB ({vramPct}%)
-                                  </span>
-                                </div>
-                                <div className="h-1.5 w-full rounded-full bg-slate-300/70 dark:bg-slate-800 overflow-hidden">
-                                  <div
-                                    className={`h-full transition-all ${usageBarClass(vramPct, "bg-emerald-500")}`}
-                                    style={{ width: `${Math.min(100, vramPct)}%` }}
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {h.zfs_pools && h.zfs_pools.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-0.5">
-                        {h.zfs_pools.map((pool) => {
-                          const healthy = pool.health.toUpperCase() === "ONLINE";
-                          return (
-                            <span
-                              key={pool.name}
-                              title={`ZFS ${pool.name}: ${pool.alloc} / ${pool.size} (${pool.cap})`}
-                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] ${
-                                healthy
-                                  ? "border-emerald-300 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
-                                  : "border-rose-300 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300"
-                              }`}
-                            >
-                              ZFS:{pool.name} {pool.health} ({pool.cap})
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                ) : h?.error && !wol ? (
-                  <p className="mt-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 p-2 text-xs text-rose-700 dark:text-rose-300 break-all">
-                    {h.error}
-                  </p>
-                ) : h?.error && wol ? (
-                  <p className="mt-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 p-2 text-xs text-amber-800 dark:text-amber-300">
-                    {isWaking
-                      ? "Magic packet sent — waiting for host to come online..."
-                      : "Host is asleep or unreachable. Click Wake to send a magic packet."}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="flex items-center gap-2">
-                {wol && !h?.online && (
-                  <button
-                    type="button"
-                    disabled={!wol.relay_host_id || isWaking}
-                    onClick={() => void handleWake(wol)}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500/20 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-500 hover:text-white disabled:opacity-50 transition"
-                  >
-                    <Power className="h-3.5 w-3.5" aria-hidden="true" />
-                    {isWaking ? "Waking..." : "Wake"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onOpenTerminal(host.id)}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-800 dark:text-white hover:bg-cyan-600 hover:text-white transition"
-                >
-                  <FluentTerminal className="h-3.5 w-3.5" aria-hidden="true" />
-                  Terminal
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenHostTab?.(host.id, "files")}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-cyan-500 hover:text-cyan-700 dark:hover:text-cyan-300 transition"
-                >
-                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  Files
-                </button>
-                {host.os_family === "windows" && h?.online && (
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      disabled={powerBusyId === host.id}
-                      onClick={() => setPowerConfirm({ host, action: "sleep" })}
-                      title="Suspend (Sleep)"
-                      aria-label={`Sleep ${host.name}`}
-                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 p-2 text-amber-700 dark:text-amber-300 hover:border-amber-500 disabled:opacity-50 transition"
-                    >
-                      <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={powerBusyId === host.id}
-                      onClick={() => setPowerConfirm({ host, action: "reboot" })}
-                      title="Reboot"
-                      aria-label={`Reboot ${host.name}`}
-                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 p-2 text-slate-700 dark:text-slate-300 hover:border-cyan-500 disabled:opacity-50 transition"
-                    >
-                      <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={powerBusyId === host.id}
-                      onClick={() => setPowerConfirm({ host, action: "shutdown" })}
-                      title="Shutdown"
-                      aria-label={`Shutdown ${host.name}`}
-                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-200/50 dark:bg-slate-950 p-2 text-rose-700 dark:text-rose-400 hover:border-rose-500 disabled:opacity-50 transition"
-                    >
-                      <Power className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {serverHosts.length > 0 && (
+        <div
+          className={`grid grid-cols-1 gap-4 ${
+            layout === "hero" ? "items-start " : ""
+          }${
+            serverHosts.length === 3
+              ? "md:grid-cols-2 lg:grid-cols-3"
+              : serverHosts.length === 4
+                ? "md:grid-cols-2"
+                : "md:grid-cols-2 xl:grid-cols-3"
+          }`}
+        >
+          {serverHosts.map((host) => renderHostCard(host, false))}
+        </div>
+      )}
 
       {wolError && (
         <div className="rounded-xl border border-rose-300 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
