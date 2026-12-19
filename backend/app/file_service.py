@@ -170,9 +170,24 @@ class RemoteUserIdentity:
 _IDENTITY_CACHE: WeakKeyDictionary[object, RemoteUserIdentity] = WeakKeyDictionary()
 
 
+_WIN_DRIVE_RE = re.compile(r"^/?([A-Za-z]:)(?:/(.*))?$")
+
+
 def normalize_posix_path(path: str) -> str:
-    """Normalize a remote POSIX path, collapsing leading slashes to a single '/'."""
-    cleaned = re.sub(r"^/+", "/", path.strip()) or "/"
+    """Normalize a remote POSIX or Windows OpenSSH SFTP path safely."""
+    raw = path.strip().replace("\\", "/")
+    win_match = _WIN_DRIVE_RE.match(raw)
+    if win_match:
+        drive = win_match.group(1).upper()
+        rest = (win_match.group(2) or "").strip()
+        if not rest:
+            return f"/{drive}/"
+        norm_rest = posixpath.normpath("/" + rest).lstrip("/")
+        if not norm_rest or norm_rest == ".":
+            return f"/{drive}/"
+        return f"/{drive}/{norm_rest}"
+
+    cleaned = re.sub(r"^/+", "/", raw) or "/"
     if not cleaned.startswith("/"):
         cleaned = "/" + cleaned
     norm = posixpath.normpath(cleaned)
@@ -256,6 +271,8 @@ async def save_backup(host_id: int, path: str, content: str) -> bool:
 
 async def get_remote_identity(conn: object, host: HostConfig) -> RemoteUserIdentity:
     """Resolve and cache remote UID and GIDs for honest POSIX writability checks."""
+    if host.os_family == "windows":
+        return RemoteUserIdentity(uid=None, gids=frozenset())
     if host.username == "root":
         return RemoteUserIdentity(uid=0, gids=frozenset({0}))
 
@@ -286,8 +303,12 @@ def evaluate_writability(
     attrs: object,
     identity: RemoteUserIdentity,
     host_username: str,
+    os_family: str = "linux",
 ) -> tuple[bool, bool, str | None]:
-    """Evaluate POSIX write permission for the connected user without sudo."""
+    """Evaluate write permission for the connected user without sudo."""
+    if os_family == "windows":
+        # Windows OpenSSH reports synthetic POSIX uid/mode bits; NTFS ACLs are enforced on write.
+        return (True, False, None)
     perms = getattr(attrs, "permissions", None)
     owner_uid = getattr(attrs, "uid", None)
     owner_gid = getattr(attrs, "gid", None)
@@ -508,7 +529,7 @@ async def list_directory(host: HostConfig, path: str) -> list[FileEntry]:
         is_dir = stat.S_ISDIR(mode)
         full_path = posixpath.join(norm_path, name)
         writable, readonly, readonly_reason = evaluate_writability(
-            item.attrs, identity, host.username
+            item.attrs, identity, host.username, host.os_family
         )
         entries.append(
             FileEntry(

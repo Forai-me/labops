@@ -17,6 +17,7 @@ from app.ssh_service import (
     fetch_host_health,
     probe_host_capabilities,
     remove_known_host,
+    run_windows_power_action,
     ssh_pool,
     test_ssh_connection,
     trust_host_key,
@@ -321,8 +322,31 @@ async def delete_host(
 
 @router.get("/{host_id}/health")
 async def host_health(host: HostConfig = Depends(get_host_or_404)) -> dict[str, object]:
-    """Fetch live CPU, memory, disk, uptime, and temperature over pooled SSH."""
+    """Fetch live CPU, memory, disk, GPU, uptime, and temperature over pooled SSH."""
     return await fetch_host_health(host)
+
+
+PowerAction = Literal["sleep", "reboot", "shutdown"]
+
+
+@router.post("/{host_id}/power/{action}")
+async def host_power_action(
+    action: PowerAction,
+    host: HostConfig = Depends(get_host_or_404),
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    """Trigger a deferred power action (sleep, reboot, shutdown) on a Windows host."""
+    if host.os_family != "windows":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Power actions are only supported for Windows hosts",
+        )
+    try:
+        await run_windows_power_action(host, action)
+    except Exception as exc:
+        raise_for_ssh_error(exc, f"power action '{action}' on '{host.name}'")
+    await record_audit(username, f"host.power.{action}", host.name, host.hostname)
+    return {"ok": True, "host_id": host.id, "action": action}
 
 
 @router.post("/{host_id}/trust-key")

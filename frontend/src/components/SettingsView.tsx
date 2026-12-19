@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FluentCompareChanges } from "@react-symbols/icons/fluent";
-import { Palette, Server, ShieldAlert, ShieldCheck, TerminalSquare } from "lucide-react";
+import { Palette, Power, Server, ShieldAlert, ShieldCheck, TerminalSquare } from "lucide-react";
 import type { Host, QuickCommand } from "../types";
 import { AppearanceTab } from "./settings/AppearanceTab";
 import { AuditLogTab } from "./settings/AuditLogTab";
@@ -8,6 +8,7 @@ import { CommandsTab } from "./settings/CommandsTab";
 import { HostsTab } from "./settings/HostsTab";
 import { ProtectedPathsTab } from "./settings/ProtectedPathsTab";
 import { SecurityTab } from "./settings/SecurityTab";
+import { WolTab } from "./settings/WolTab";
 import type { SettingsSubTab } from "./settings/shared";
 
 export type { SettingsSubTab };
@@ -21,6 +22,7 @@ interface SettingsViewProps {
 
 const SETTINGS_TABS: Array<{ key: SettingsSubTab; label: string; icon: typeof Server }> = [
   { key: "hosts", label: "Hosts", icon: Server },
+  { key: "wol", label: "Wake-on-LAN", icon: Power },
   { key: "security", label: "Security & 2FA", icon: ShieldCheck },
   { key: "commands", label: "Quick Commands", icon: TerminalSquare },
   { key: "protected", label: "Protected Paths", icon: ShieldAlert },
@@ -75,10 +77,11 @@ export function SettingsView({
       </div>
 
       {subTab === "hosts" && <HostsTab hosts={hosts} onReload={onReload} />}
+      {subTab === "wol" && <WolTab hosts={hosts} />}
       {subTab === "security" && <SecurityTab />}
       {subTab === "commands" && <CommandsTab commands={commands} onReload={onReload} />}
       {subTab === "protected" && <ProtectedPathsTab />}
-      {subTab === "appearance" && <AppearanceTab />}
+      {subTab === "appearance" && <AppearanceTab hosts={hosts} />}
       {subTab === "audit" && <AuditLogTab />}
     </div>
   );

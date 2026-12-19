@@ -1,6 +1,7 @@
 """AsyncSSH client helpers, connection pool, TOFU host key verification, and health collection."""
 
 import asyncio
+import base64
 import contextlib
 import os
 import time
@@ -109,6 +110,102 @@ echo "DISKS=$disks"
 echo "ZFS=$zfs_pools"
 echo "TEMP=$temp_raw"
 """.strip()
+
+WINDOWS_HEALTH_PS = r"""
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$os = Get-CimInstance Win32_OperatingSystem
+$uptime = [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds
+$cpu = Get-CimInstance Win32_Processor
+$cores = ($cpu | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum
+if (-not $cores) { $cores = 1 }
+$cpuPct = [int](($cpu | Measure-Object -Property LoadPercentage -Average).Average)
+$memTotal = [int]($os.TotalVisibleMemorySize / 1024)
+$memFree = [int]($os.FreePhysicalMemory / 1024)
+$memUsed = [math]::Max(0, $memTotal - $memFree)
+$disksOut = @()
+$sysDisk = "0,0,0%"
+$drives = Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Select-Object -First 6
+foreach ($d in $drives) {
+  if ($d.Size -gt 0) {
+    $tGb = [int][math]::Round($d.Size / 1GB)
+    $uGb = [int][math]::Round(($d.Size - $d.FreeSpace) / 1GB)
+    $pct = [int][math]::Round((($d.Size - $d.FreeSpace) / $d.Size) * 100)
+    $disksOut += "$($d.DeviceID)|$tGb|$uGb|$pct%"
+    if ($d.DeviceID -eq "C:") { $sysDisk = "$tGb,$uGb,$pct%" }
+  }
+}
+if ($sysDisk -eq "0,0,0%" -and $disksOut.Count -gt 0) {
+  $p = $disksOut[0].Split('|')
+  $sysDisk = "$($p[1]),$($p[2]),$($p[3])"
+}
+$gpusOut = @()
+$nv = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+if ($nv) {
+  $q = "name,temperature.gpu,utilization.gpu,memory.used,memory.total"
+  $nvLines = & nvidia-smi --query-gpu=$q --format=csv,noheader,nounits 2>$null
+  foreach ($line in $nvLines) {
+    if ($line -and $line.Trim()) {
+      $parts = $line.Split(',') | ForEach-Object { $_.Trim() }
+      if ($parts.Count -ge 5) {
+        $name = $parts[0] -replace '[|;]', ' '
+        $gpusOut += "$name|$($parts[1])|$($parts[2])|$($parts[3])|$($parts[4])"
+      }
+    }
+  }
+}
+Write-Output "UPTIME=$uptime"
+Write-Output "CORES=$cores"
+Write-Output "CPU_PCT=$cpuPct"
+Write-Output "MEM=$memTotal,$memUsed"
+Write-Output "DISK=$sysDisk"
+Write-Output "DISKS=$($disksOut -join ';')"
+Write-Output "GPUS=$($gpusOut -join ';')"
+""".strip()
+
+
+def encode_powershell_command(script: str) -> str:
+    """Wrap a PowerShell script in -EncodedCommand to avoid cmd.exe/ps quoting issues."""
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    return f"powershell -NoProfile -NonInteractive -EncodedCommand {encoded}"
+
+
+def parse_gpus_field(raw: str) -> list[dict[str, object]]:
+    """Parse semicolon-separated GPU entries: name|temp_c|util_pct|mem_used_mb|mem_total_mb."""
+    gpus: list[dict[str, object]] = []
+    cleaned = raw.strip()
+    if not cleaned:
+        return gpus
+    for item in cleaned.split(";"):
+        parts = item.split("|")
+        if len(parts) >= 5 and parts[0].strip():
+            gpus.append(
+                {
+                    "name": parts[0].strip(),
+                    "temp_c": _safe_int(parts[1], 0),
+                    "util_pct": _safe_int(parts[2], 0),
+                    "mem_used_mb": _safe_int(parts[3], 0),
+                    "mem_total_mb": _safe_int(parts[4], 0),
+                }
+            )
+    return gpus
+
+
+def build_windows_power_command(action: str) -> str:
+    """Return a safe deferred Windows power command so SSH finishes cleanly."""
+    if action == "sleep":
+        ps = (
+            "Start-Process -WindowStyle Hidden powershell -ArgumentList "
+            "'-NoProfile','-NonInteractive','-Command',"
+            "\"Start-Sleep -Seconds 2; "
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "[System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)\""
+        )
+        return encode_powershell_command(ps)
+    if action == "reboot":
+        return "shutdown /r /t 2"
+    if action == "shutdown":
+        return "shutdown /s /t 2"
+    raise ValueError(f"Unsupported Windows power action: {action}")
 
 
 PROBE_CAPABILITIES_SCRIPT = r"""
@@ -619,6 +716,10 @@ def parse_health_output(raw: str) -> dict[str, object]:
         raw_val = int(temp_raw)
         temp_c = round(raw_val / 1000.0 if raw_val > 1000 else float(raw_val), 1)
 
+    cpu_pct_raw = values.get("CPU_PCT", "")
+    cpu_pct: int | None = _safe_int(cpu_pct_raw, 0) if cpu_pct_raw.isdigit() else None
+    gpus = parse_gpus_field(values.get("GPUS", ""))
+
     return {
         "online": True,
         "uptime_seconds": uptime_seconds,
@@ -626,6 +727,7 @@ def parse_health_output(raw: str) -> dict[str, object]:
         "load_5m": _safe_float(load_parts[1], 0.0) if len(load_parts) >= 2 else 0.0,
         "load_15m": _safe_float(load_parts[2], 0.0) if len(load_parts) >= 3 else 0.0,
         "cpu_cores": cores,
+        "cpu_pct": cpu_pct,
         "mem_total_mb": mem_total_mb,
         "mem_used_mb": mem_used_mb,
         "disk_total_gb": disk_total_gb,
@@ -633,6 +735,7 @@ def parse_health_output(raw: str) -> dict[str, object]:
         "disk_pct": disk_pct,
         "disks": disks,
         "zfs_pools": zfs_pools,
+        "gpus": gpus,
         "temp_c": temp_c,
     }
 
@@ -641,7 +744,13 @@ async def fetch_host_health(host: HostConfig) -> dict[str, object]:
     """Collect lightweight host metrics over a pooled SSH connection."""
     try:
         async with ssh_pool.lease(host) as conn:
-            result = await conn.run(HEALTH_SCRIPT, check=True, timeout=10)
+            if host.os_family == "windows":
+                cmd = encode_powershell_command(WINDOWS_HEALTH_PS)
+                timeout = 15.0
+            else:
+                cmd = HEALTH_SCRIPT
+                timeout = 10.0
+            result = await conn.run(cmd, check=True, timeout=timeout)
             stdout = result.stdout if isinstance(result.stdout, str) else ""
             return parse_health_output(stdout)
     except Exception as exc:
@@ -649,6 +758,19 @@ async def fetch_host_health(host: HostConfig) -> dict[str, object]:
             "online": False,
             "error": str(exc),
         }
+
+
+async def run_windows_power_action(host: HostConfig, action: str) -> None:
+    """Execute a deferred Windows power action (sleep, reboot, shutdown) over SSH."""
+    if host.os_family != "windows":
+        raise ValueError("Power actions are currently supported for Windows hosts only")
+    cmd = build_windows_power_command(action)
+    async with ssh_pool.lease(host) as conn:
+        result = await conn.run(cmd, check=False, timeout=10.0)
+    if result.exit_status != 0:
+        err = (result.stderr or result.stdout or "").strip()
+        raise RuntimeError(err or f"Power action '{action}' exited with {result.exit_status}")
+    await ssh_pool.invalidate(host.id)
 
 
 _VALID_OS_FAMILIES = frozenset({"linux", "windows", "macos", "other"})
@@ -677,9 +799,35 @@ def parse_capabilities_output(raw: str) -> dict[str, object]:
 async def probe_host_capabilities(host: HostConfig, timeout: float = 10.0) -> dict[str, object]:
     """Detect OS family and available tooling (docker, proxmox, gpio) over SSH."""
     async with ssh_pool.lease(host) as conn:
+        if host.os_family == "windows":
+            ps = (
+                "Write-Output 'OS_FAMILY=windows'; "
+                "$d = if (Get-Command docker -ErrorAction SilentlyContinue) { 1 } else { 0 }; "
+                "Write-Output \"HAS_DOCKER=$d\"; "
+                "Write-Output 'HAS_PROXMOX=0'; "
+                "Write-Output 'HAS_GPIO=0'"
+            )
+            result = await conn.run(encode_powershell_command(ps), check=False, timeout=timeout)
+            stdout = result.stdout if isinstance(result.stdout, str) else ""
+            return parse_capabilities_output(stdout)
+
         result = await conn.run(PROBE_CAPABILITIES_SCRIPT, check=False, timeout=timeout)
         stdout = result.stdout if isinstance(result.stdout, str) else ""
         if result.exit_status != 0 and not stdout.strip():
+            # Fallback probe for Windows OpenSSH hosts whose default shell is cmd/PowerShell
+            win_check = await conn.run(
+                encode_powershell_command("Write-Output 'OS_FAMILY=windows'"),
+                check=False,
+                timeout=timeout,
+            )
+            win_out = win_check.stdout if isinstance(win_check.stdout, str) else ""
+            if "OS_FAMILY=windows" in win_out:
+                return {
+                    "os_family": "windows",
+                    "has_docker": False,
+                    "has_proxmox": False,
+                    "has_gpio": False,
+                }
             stderr = result.stderr if isinstance(result.stderr, str) else "probe failed"
             raise RuntimeError(stderr.strip() or "Failed to probe host capabilities")
         return parse_capabilities_output(stdout)
